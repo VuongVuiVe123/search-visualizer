@@ -4,12 +4,13 @@
     python run_console.py bfs              BFS, robot hút bụi
     python run_console.py dfs puzzle8      DFS, 8-puzzle
     python run_console.py ucs puzzle8      UCS, 8-puzzle (in thêm chi phí g của từng bước)
+    python run_console.py dls puzzle8 2    DLS giới hạn độ sâu 2 (bỏ số thì chạy lần lượt giới hạn 1 và 2)
 
 Trạng thái đầu / đích lấy từ INITIAL_STATE / GOAL_STATE trong problems/<tên bài>.py.
 """
 import sys
 
-from core.algorithms import ALGORITHMS
+from core.algorithms import ALGORITHMS, DLS
 from problems import PROBLEMS
 
 
@@ -30,9 +31,32 @@ def move_cost(problem, prev_state, state):
     return 0
 
 
-def main(algo="dfs", problem_id="vacuum"):
+def in_ket_qua(result, limit):
+    """In kết quả một lần chạy DLS: "cutoff", "failure" hoặc từng bước của lời giải."""
+    print("===== Giới hạn độ sâu =", limit, "=====")
+    if result == "cutoff":
+        print("Cutoff: chưa tìm thấy lời giải trong giới hạn độ sâu này")
+    elif result == "failure":
+        print("Failure: không có lời giải")
+    else:
+        for i in range(len(result)):
+            print("Bước", i)
+            print_state(result[i])
+        print("Số bước:", len(result) - 1)
+    print()
+
+
+def main_dls(problem, limits):
+    for limit in limits:
+        in_ket_qua(DLS(problem, limit), limit)
+
+
+def main(algo="dfs", problem_id="vacuum", limit=None):
     pmod = PROBLEMS[problem_id]
     problem = pmod.make_problem(pmod.INITIAL_STATE, pmod.GOAL_STATE)
+    if algo == "dls":
+        main_dls(problem, [int(limit)] if limit is not None else [1, 2])
+        return
     path = ALGORITHMS[algo](problem)
     if path is None:
         print("Không tìm thấy lời giải")

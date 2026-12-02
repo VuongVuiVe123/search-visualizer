@@ -1,6 +1,6 @@
 # Search Visualizer
 
-Trực quan hóa thuật toán tìm kiếm (BFS, DFS, UCS) trên hai bài toán: **8-puzzle** và **robot hút bụi nhiều phòng**.
+Trực quan hóa thuật toán tìm kiếm (BFS, DFS, UCS, DLS) trên hai bài toán: **8-puzzle** và **robot hút bụi nhiều phòng**.
 Mỗi dòng code đang chạy sáng lên và hiện đúng thứ nó làm trên hình (frontier, explored, bảng node).
 
 Thuật toán viết gọn trong `core/` (`Node`, `child_node`, `solution`, `Stack`/`push`/`pop`, `Problem`, `DFS(problem)`);
@@ -18,7 +18,8 @@ core/                    ① THUẬT TOÁN (không có giao diện)
     dfs.py               def DFS(problem)
     bfs.py               def BFS(problem)
     ucs.py               def UCS(problem), find_in_frontier
-    __init__.py          ALGORITHMS = danh sách thuật toán
+    dls.py               def DLS(problem, limit), recursive_dls (đệ quy, có giới hạn độ sâu)
+    __init__.py          ALGORITHMS = danh sách thuật toán (DLS để riêng vì cần thêm tham số limit)
 
 problems/                ② BÀI TOÁN
   puzzle8.py             trạng thái đầu / đích / bài mẫu, find_blank, actions_8puzzle, result_8puzzle, step_cost_8puzzle
@@ -40,6 +41,8 @@ web/                     ④ GIAO DIỆN WEB (chỉ vẽ)
 desktop/                 ④ GIAO DIỆN PYGAME (chạy local, dùng để nộp bài)
   8puzzle_ucs.py         UCS cho 8-puzzle: MỘT TỆP tự chứa, chia rõ PHẦN 1 LOGIC và PHẦN 2 GIAO DIỆN
   vacuum_ucs.py          UCS cho robot hút bụi: cùng cách chia
+  8puzzle_dls.py         DLS cho 8-puzzle: MỘT TỆP tự chứa, cùng cách chia PHẦN 1 LOGIC / PHẦN 2 GIAO DIỆN
+  vacuum_dls.py          DLS cho robot hút bụi: cùng cách chia
   8puzzle_pygame.py      bản BFS / DFS / UCS dùng chung core/ problems/ tracing/ (một tệp, vừa vẽ vừa điều khiển)
   vacuum_pygame.py       như trên, cho robot hút bụi
 
@@ -54,6 +57,7 @@ Quy tắc: tầng sau chỉ được dùng tầng trước. `core/` không biế
 | Cần tìm | Mở tệp | Tìm tên |
 |---|---|---|
 | Hàm DFS / BFS / UCS | `core/algorithms/dfs.py`, `bfs.py`, `ucs.py` | `def DFS`, `def BFS`, `def UCS` |
+| Hàm DLS (đệ quy, giới hạn độ sâu) | `core/algorithms/dls.py` | `def DLS`, `def recursive_dls` |
 | Lớp Node, sinh nút con, lần ngược lời giải | `core/node.py` | `Node`, `child_node`, `solution` |
 | Ngăn xếp / hàng đợi | `core/data_structures.py` | `Stack`, `push`, `pop`, `Queue`, `enqueue`, `dequeue` |
 | Hàng đợi ưu tiên (UCS) | `core/priority_queue.py` | `PriorityQueue`, `push`, `pop` |
@@ -78,6 +82,11 @@ Quy tắc: tầng sau chỉ được dùng tầng trước. `core/` không biế
 | Bản desktop UCS: ghi từng dòng code đang chạy | mục 1.3 | `Recorder` |
 | Bản desktop UCS: nút Phát / Tiếp / Lùi, chạy lời giải, nạp bài, kiểm tra bài tự đặt | mục 1.4 | `Player`, `SolutionReplay`, `UCSSession`, `Puzzle8Editor` |
 | Bản desktop UCS: mọi thứ để vẽ | PHẦN 2 (từ dòng kẻ "Ranh giới") | `UCSScreen`, `Puzzle8Screen`, `Puzzle8Dialog` |
+| Bản desktop DLS: hàm DLS, recursive_dls, Node | `desktop/8puzzle_dls.py` mục 1.1 (robot: `vacuum_dls.py`) | `DLS`, `recursive_dls`, `Node` |
+| Bản desktop DLS: bài mẫu kèm giới hạn độ sâu | mục 1.2 | `PRESETS` (nhãn, đầu, đích, giới hạn) |
+| Bản desktop DLS: ghi từng dòng, cả các lần gọi đệ quy | mục 1.3 | `Recorder`, `quick`, `shallowest` |
+| Bản desktop DLS: đổi giới hạn, nạp bài, kiểm tra bài tự đặt | mục 1.4 | `DLSSession`, `change_limit`, `Puzzle8Editor` |
+| Bản desktop DLS: mọi thứ để vẽ (CALL STACK, CUTOFF, nút Giới hạn − +) | PHẦN 2 | `DLSScreen`, `Puzzle8Screen`, `VacuumScreen` |
 
 ## Chạy thử
 
@@ -87,6 +96,8 @@ Không cần giao diện:
 python run_console.py                # DFS, robot hút bụi
 python run_console.py bfs puzzle8    # BFS, 8-puzzle
 python run_console.py ucs puzzle8    # UCS, 8-puzzle (in thêm chi phí g)
+python run_console.py dls puzzle8    # DLS, chạy lần lượt giới hạn 1 và 2 (cutoff rồi tìm thấy)
+python run_console.py dls vacuum 3   # DLS, giới hạn độ sâu 3
 ```
 
 Phím tắt trong app: B / D / U chọn BFS / DFS / UCS.
@@ -103,6 +114,9 @@ Bản pygame (cần `pip install pygame`):
 python desktop/8puzzle_ucs.py        # 8-puzzle, chỉ UCS, một tệp tự chứa
 python desktop/vacuum_ucs.py         # robot hút bụi, chỉ UCS, một tệp tự chứa
 python desktop/8puzzle_ucs.py --console   # chỉ phần LOGIC, in lời giải ra màn hình, không cần pygame
+python desktop/8puzzle_dls.py        # 8-puzzle, chỉ DLS, một tệp tự chứa ([ / ] hoặc nút − + đổi giới hạn độ sâu)
+python desktop/vacuum_dls.py         # robot hút bụi, chỉ DLS, một tệp tự chứa
+python desktop/8puzzle_dls.py --console   # in kết quả DLS như notebook: giới hạn nhỏ (cutoff) rồi giới hạn đủ
 python desktop/8puzzle_pygame.py     # bản BFS / DFS / UCS dùng chung core/ problems/ tracing/
 python desktop/vacuum_pygame.py
 ```
@@ -127,6 +141,18 @@ PHẦN 2  GIAO DIỆN (pygame), chỉ vẽ và nhận phím / chuột, gọi san
 
 Hai tệp này có bản sao của hàm UCS và bài toán, nên khi sửa `core/algorithms/ucs.py` hay `problems/*.py`, bản desktop UCS không tự đổi theo
 (và ngược lại). Bản web và `run_console.py` vẫn dùng `core/`, `problems/`, `tracing/`.
+
+## Nộp bài bản desktop DLS
+
+Tương tự UCS: nộp **hai tệp** `desktop/8puzzle_dls.py` và `desktop/vacuum_dls.py`, mỗi tệp tự chứa đủ, chỉ cần `pip install pygame`.
+Bố cục y như bản UCS (PHẦN 1 LOGIC 1.1 đến 1.4, dòng kẻ "Ranh giới", PHẦN 2 GIAO DIỆN 2.1 đến 2.6). Khác bản UCS ở chỗ:
+
+- hàm thuật toán là `recursive_dls` + `DLS(problem, limit)` viết y như notebook; `Node` và `Problem` không có chi phí;
+- không có frontier / explored: hàng dưới khung code là **CALL STACK** (các lời gọi đệ quy đang chờ, nút gốc ở đáy)
+  và **CUTOFF** (các nút bị cắt vì `limit == 0`); góc mỗi thẻ ghi limit còn lại của lời gọi cho nút đó;
+- thanh điều khiển có thêm **Giới hạn − / +** (phím `[` / `]`): chạy lại cùng bài với giới hạn mới để thấy cutoff và lời giải;
+- bài ngẫu nhiên và bài tự đặt tự chọn giới hạn nhỏ nhất đủ để tìm thấy lời giải. Cây DLS không loại trạng thái lặp nên lớn rất nhanh:
+  bài nào phải sinh hơn 900 nút thì app tự hạ giới hạn và báo.
 
 ## Thêm thuật toán mới (vd. IDS, A*)
 
