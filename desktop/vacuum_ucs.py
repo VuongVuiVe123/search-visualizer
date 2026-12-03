@@ -1,23 +1,3 @@
-"""UCS (Uniform-Cost Search) cho bài ROBOT HÚT BỤI: MỘT TỆP, chạy độc lập (không cần thư mục nào khác).
-
-Chạy:
-    pip install pygame
-    python vacuum_ucs.py                 mở cửa sổ trực quan hóa từng dòng code
-    python vacuum_ucs.py --console       chỉ chạy phần LOGIC và in lời giải ra màn hình (không cần pygame)
-
-Tệp chia làm hai phần, ngăn cách bằng một dòng kẻ lớn. Phần 1 không dùng pygame; phần 2 chỉ vẽ.
-
-  PHẦN 1  LOGIC (thuật toán, bài toán, điều khiển), không dùng pygame
-      1.1  Thuật toán UCS               Node, Problem, PriorityQueue, child_node, solution, find_in_frontier, UCS
-      1.2  Bài toán robot hút bụi       trạng thái đầu / đích, actions, result, chi phí mỗi bước, bài mẫu
-      1.3  Ghi lại từng dòng của UCS    Recorder: chạy chính hàm UCS, ghi một "sự kiện" sau mỗi dòng
-      1.4  Phát lại và phiên làm việc   Player, SolutionReplay, UCSSession, hộp thoại "Tự đặt" (mô hình)
-  PHẦN 2  GIAO DIỆN (pygame), chỉ vẽ và nhận phím / chuột, gọi sang phần 1 để làm việc
-      2.1  Bảng màu    2.2  Bộ vẽ nhỏ    2.3  Khung màn hình chung    2.4  Hình vẽ riêng    2.5  Màn hình và hộp thoại    2.6  main
-
-Phím tắt: Space phát / dừng · Phải / Trái tiếp / lùi một dòng · N nhảy tới nút kế · R về đầu · Lên / Xuống đổi tốc độ
-          G bài ngẫu nhiên · T tự đặt · V chạy lời giải · 1-9 chọn bài mẫu · F11 toàn màn hình · Esc thoát
-"""
 import ctypes
 import inspect
 import math
@@ -30,7 +10,6 @@ if sys.version_info < (3, 8):
 
 
 def _stop(message):
-    """Báo lỗi bằng tiếng Việt và giữ cửa sổ lại (khi bấm đúp để chạy), thay vì in một đống traceback."""
     print("\n" + message + "\n")
     try:
         input("Bấm Enter để đóng...")
@@ -39,40 +18,27 @@ def _stop(message):
     raise SystemExit(1)
 
 
-# ======================================================================================================
-# PHẦN 1  LOGIC (không dùng pygame)
-# ======================================================================================================
-
-# ------------------------------------------------------------------------------------------------------
-# 1.1  THUẬT TOÁN UCS
-# ------------------------------------------------------------------------------------------------------
-# UCS luôn mở nút có chi phí g NHỎ NHẤT trước. Khác BFS / DFS ở hai chỗ:
-#   - kiểm tra đích khi LẤY nút ra khỏi frontier (không phải lúc sinh nút con) nên lời giải tìm được có tổng chi phí nhỏ nhất;
-#   - gặp lại một trạng thái đang chờ trong frontier bằng đường RẺ HƠN thì thay nút cũ bằng nút mới.
-
-
 class Node:
     def __init__(self, state, parent=None, action=None, path_cost=0):
-        self.state = state              # trạng thái mà nút này đại diện
-        self.parent = parent            # nút cha (None nếu là nút gốc)
-        self.action = action            # hành động đã làm để đi từ cha tới nút này
-        self.path_cost = path_cost      # chi phí g: tổng chi phí từ nút gốc tới nút này
+        self.state = state
+        self.parent = parent
+        self.action = action
+        self.path_cost = path_cost
 
 
 class Problem:
     def __init__(self, initial_state, goal_condition, actions, result, step_cost):
-        self.initial_state = initial_state      # trạng thái ban đầu
-        self.goal_condition = goal_condition    # trạng thái đích
-        self.actions = actions                  # actions(state)            -> danh sách hành động làm được
-        self.result = result                    # result(state, action)     -> trạng thái mới sau hành động
-        self.step_cost = step_cost              # step_cost(state, action)  -> chi phí của một bước đi
+        self.initial_state = initial_state
+        self.goal_condition = goal_condition
+        self.actions = actions
+        self.result = result
+        self.step_cost = step_cost
 
 
 def is_goal(problem, state):
     return state == problem.goal_condition
 
 
-# Hàng đợi ưu tiên: các nút luôn xếp theo chi phí g tăng dần; push chèn đúng chỗ, pop lấy nút g nhỏ nhất ở đầu.
 def PriorityQueue():
     return []
 
@@ -97,14 +63,12 @@ def pop(queue):
 
 
 def child_node(problem, parent, action):
-    """Sinh nút con: áp dụng hành động lên trạng thái nút cha, cộng thêm chi phí của bước đi."""
     new_state = problem.result(parent.state, action)
     new_path_cost = parent.path_cost + problem.step_cost(parent.state, action)
     return Node(state=new_state, parent=parent, action=action, path_cost=new_path_cost)
 
 
 def solution(node):
-    """Lần ngược từ nút đích về nút gốc, trả về danh sách trạng thái từ đầu tới đích."""
     path = []
     while node is not None:
         path.append(node.state)
@@ -114,14 +78,12 @@ def solution(node):
 
 
 def find_in_frontier(frontier, state):
-    """Tìm nút đang chờ trong frontier có cùng trạng thái; không có thì trả về None."""
     for n in frontier:
         if n.state == state:
             return n
     return None
 
 
-# Hàm dưới đây chính là hàm giao diện chạy và hiển thị từng dòng: sửa ở đây thì giao diện đổi theo.
 def UCS(problem):
     node = Node(problem.initial_state, path_cost=0)
     frontier = PriorityQueue()
@@ -143,26 +105,16 @@ def UCS(problem):
     return None
 
 
-# ------------------------------------------------------------------------------------------------------
-# 1.2  BÀI TOÁN ROBOT HÚT BỤI
-# ------------------------------------------------------------------------------------------------------
-# Robot hút bụi trong ngôi nhà 2 đến 6 phòng xếp thành hàng A, B, C... Trạng thái: phần tử đầu là phòng robot đang đứng,
-# sau đó là tình trạng từng phòng. 'D' = bẩn (dirty), 'C' = sạch (clean).
-#     ("A", "D", "D")          2 phòng: robot ở A, phòng A bẩn, phòng B bẩn
-#     ("B", "C", "D", "D")     3 phòng: robot ở B, A sạch, B bẩn, C bẩn
-# Hành động: Suck (hút bụi, tốn 1), Left / Right (sang phòng bên cạnh, tốn 2).
-
 INITIAL_STATE = ("A", "D", "D")
 GOAL_STATE = ("B", "C", "C")
 
-# Các bài mẫu hiện trên giao diện: (nhãn, trạng thái đầu, trạng thái đích).
 PRESETS = [
     ("2 phòng", INITIAL_STATE, GOAL_STATE),
     ("3 phòng", ("A", "D", "D", "D"), ("C", "C", "C", "C")),
     ("4 phòng", ("B", "D", "C", "D", "D"), ("D", "C", "C", "C", "C")),
     ("6 phòng", ("C", "D", "D", "C", "D", "D", "D"), ("F", "C", "C", "C", "C", "C", "C")),
 ]
-DEFAULT_PRESET = 0      # bài mẫu được mở sẵn khi vào app (đếm từ 0)
+DEFAULT_PRESET = 0
 MIN_ROOMS, MAX_ROOMS = 2, 6
 
 
@@ -171,27 +123,22 @@ def letter(i):
 
 
 def room_index(state):
-    """Phòng robot đang đứng, dạng số: 'A' -> 0, 'B' -> 1, ..."""
     return ord(state[0]) - ord("A")
 
 
 def make_state(pos, dirt):
-    """pos: số thứ tự phòng robot đứng; dirt: danh sách True/False (phòng có bẩn không)."""
     return (letter(pos),) + tuple("D" if d else "C" for d in dirt)
 
 
 def make_goal(n, pos):
-    """Đích: robot dừng ở phòng pos, cả n phòng đều sạch."""
     return (letter(pos),) + ("C",) * n
 
 
 def chi_so_phong(vi_tri):
-    """Phòng 'A' nằm ở ô 1 của trạng thái, 'B' ở ô 2, 'C' ở ô 3, ..."""
     return ord(vi_tri) - ord("A") + 1
 
 
 def ten_phong(k):
-    """Ngược lại với chi_so_phong: ô 1 -> 'A', ô 2 -> 'B', ..."""
     return chr(ord("A") + k - 1)
 
 
@@ -206,10 +153,10 @@ def result_vacuum(state, action):
     if action == "Suck":
         new_state[k] = "C"
     elif action == "Left":
-        if k > 1:                       # phòng ngoài cùng bên trái thì đứng yên
+        if k > 1:
             new_state[0] = ten_phong(k - 1)
     elif action == "Right":
-        if k < so_phong:                # phòng ngoài cùng bên phải thì đứng yên
+        if k < so_phong:
             new_state[0] = ten_phong(k + 1)
     return tuple(new_state)
 
@@ -224,20 +171,16 @@ def make_problem(initial_state=INITIAL_STATE, goal_state=GOAL_STATE):
     return Problem(tuple(initial_state), tuple(goal_state), actions_vacuum, result_vacuum, step_cost_vacuum)
 
 
-# ---------- tiện ích cho giao diện (không thuộc thuật toán) ----------
-
 def solvable(initial_state, goal_state):
     return len(initial_state) == len(goal_state)
 
 
 def random_goal():
-    """Đích ngẫu nhiên: 2 đến 6 phòng, tất cả sạch, robot dừng ở một phòng bất kỳ."""
     n = random.randint(2, 6)
     return (ten_phong(random.randint(1, n)),) + ("C",) * n
 
 
 def scramble(goal_state):
-    """Trạng thái đầu ngẫu nhiên cùng số phòng với đích: mỗi phòng bẩn với xác suất 60%."""
     n = len(goal_state) - 1
     dirt = [random.random() < 0.6 for _ in range(n)]
     if not any(dirt):
@@ -253,30 +196,18 @@ MO_TA = {
 
 
 def describe_action(action):
-    """Câu mô tả ngắn hành động, dùng trong lời thuyết minh dòng child_node."""
     return MO_TA[action]
 
 
 def random_start(current_goal=None):
-    """Bài ngẫu nhiên: đổi cả số phòng, đích và trạng thái đầu (tham số current_goal không dùng tới)."""
     goal = random_goal()
     return scramble(goal), goal
 
 
-
-# ------------------------------------------------------------------------------------------------------
-# 1.3  GHI LẠI TỪNG DÒNG CỦA UCS (cầu nối giữa thuật toán và giao diện)
-# ------------------------------------------------------------------------------------------------------
-# Giao diện cần biết: dòng nào của UCS đang chạy, frontier và explored lúc đó ra sao, nút nào đang xét, nút con là gì...
-# Cách làm: chạy ĐÚNG hàm UCS ở mục 1.1 dưới sys.settrace. Mỗi khi UCS chạy xong một dòng, Recorder nhìn các biến của nó
-# (node, child, old, frontier, explored) rồi ghi lại một "sự kiện". Giao diện chỉ việc phát lại danh sách sự kiện này,
-# nên hàm UCS không bị chen thêm dòng nào của giao diện, và dòng sáng trên màn hình chính là dòng code thật đang chạy.
-
 UCS_INFO = dict(name="UCS", full="Uniform-Cost Search", l1="Chi phí đều", l2="hàng đợi ưu tiên",
-                limit=600,      # số nút tối đa được mở trước khi coi bài là quá lớn để trình chiếu
-                gates=("child.state in explored ?", "old is not None ?"))      # nhãn hai đèn kiểm tra trên màn hình
+                limit=600,
+                gates=("child.state in explored ?", "old is not None ?"))
 
-# Mỗi dòng code của UCS được nhận ra bằng nội dung của nó (không dựa vào số dòng), nên chèn thêm dòng vẫn chạy được.
 UCS_LINE_ROLES = [
     ("make_root", r"^node = Node\(problem\.initial_state, path_cost=0\)$"),
     ("new_frontier", r"^frontier = \w+\(\)$"),
@@ -307,11 +238,10 @@ def role_of(line):
 
 
 _lines, UCS_FIRST_LINE = inspect.getsourcelines(UCS)
-UCS_CODE = [ln.rstrip("\n") for ln in _lines]                  # mã nguồn thật của hàm UCS, để hiển thị
+UCS_CODE = [ln.rstrip("\n") for ln in _lines]
 UCS_ROLES = [role_of(ln) for ln in UCS_CODE]
-UCS_NODE_LINE = UCS_ROLES.index("take")                        # dòng pop(frontier): nút "Node kế" nhảy tới đó
+UCS_NODE_LINE = UCS_ROLES.index("take")
 
-# Thời gian (giây, ở tốc độ x1) mỗi loại dòng được giữ trên màn hình.
 DURATION = {"make_root": 0.9, "new_frontier": 0.5, "add_root": 0.9, "new_explored": 0.5, "loop": 0.4, "take": 0.9,
             "goal_take": 0.6, "return_take": 2.0, "mark": 0.7, "for_action": 0.5, "make_child": 1.0, "check_old": 1.0,
             "add_child": 0.95, "better": 1.0, "replace": 0.8, "return_none": 1.0}
@@ -322,12 +252,11 @@ def duration(role, c):
         return 0.9
     if role == "find_old":
         return 0.5 + min(c["frontier_len"], 24) * 0.035
-    return DURATION.get(role, 0.6)          # dòng code lạ (vd. thêm print để thử): vẫn hiện 0.6 giây
+    return DURATION.get(role, 0.6)
 
 
 def caption(role, c):
-    """Câu giải thích hiện dưới khung code. c: thông tin lúc dòng vừa chạy xong."""
-    call = c["call"]                        # tên hàm trên dòng đó, vd "push", "pop", "PriorityQueue"
+    call = c["call"]
     if role == "make_root":
         return "node = Node(initial_state, path_cost=0): tạo nút gốc, chi phí g = 0."
     if role == "new_frontier":
@@ -383,13 +312,6 @@ def caption(role, c):
 
 
 class Recorder:
-    """Ghi lại một lần chạy UCS.
-
-    events    danh sách sự kiện, mỗi sự kiện ứng với một dòng code vừa chạy
-    nodes     bảng các nút đã sinh và được giữ lại: state, parent (chỉ số nút cha), action, depth, cost (chi phí g)
-    path      chỉ số các nút trên đường đi lời giải (từ gốc tới đích)
-    solution  danh sách hành động của lời giải
-    """
     KIND = {"return_take": "done", "return_none": "done", "find_old": "scan", "check_old": "check"}
 
     def __init__(self, problem):
@@ -397,20 +319,19 @@ class Recorder:
         self.init, self.goal = problem.initial_state, problem.goal_condition
         self.nodes, self.events = [], []
         self.solution, self.path = [], ()
-        self._eid, self._keep = {}, []                      # id(Node) -> chỉ số trong bảng nút
+        self._eid, self._keep = {}, []
         self.frontier, self.explored = [], []
         self.node_state, self.node_eid, self.node_depth = self.init, None, 0
         self.ckey = 0
         self.reset_view()
         self._run()
 
-    # ---------- trạng thái phụ cho phần hình ----------
     def reset_view(self):
         self.act = None
         self.child = None
         self.child_eid = None
-        self.gate = [None, None]        # [đã có trong explored?, đã có trong frontier?]  (hai đèn trên màn hình)
-        self.verdict = None             # ok / dup / goal / queued / replace
+        self.gate = [None, None]
+        self.verdict = None
         self.match = None
         self.scan_match = None
 
@@ -447,16 +368,15 @@ class Recorder:
             node_state=self.node_state, node_eid=self.node_eid, node_depth=self.node_depth,
             node_cost=node_cost, path=self.path))
 
-    # ---------- chạy UCS dưới sys.settrace ----------
     def _run(self):
         target = UCS.__code__
-        pending = [None, None]          # dòng vừa bắt đầu chạy: [chỉ số dòng, vai trò]
+        pending = [None, None]
 
         def local(frame, event, arg):
             if event == "line":
                 idx = frame.f_lineno - UCS_FIRST_LINE
                 role = UCS_ROLES[idx]
-                if pending[0] is not None:                  # dòng trước đó vừa chạy xong
+                if pending[0] is not None:
                     self._finish(pending[0], pending[1], role, frame.f_locals)
                 pending[0], pending[1] = idx, role
             elif event == "return" and pending[0] is not None:
@@ -479,13 +399,12 @@ class Recorder:
             self.frontier = [self._eid[id(n)] for n in L["frontier"]]
 
     def _finish(self, idx, role, next_role, L):
-        """Dòng `idx` vừa chạy xong; L là các biến của hàm UCS lúc này."""
         if role == "add_root":
             self.add_node(L["node"])
             self._sync_frontier(L)
             self.emit(idx, role, {})
         elif role == "loop":
-            if next_role == "return_none":                  # frontier rỗng: thoát vòng lặp
+            if next_role == "return_none":
                 return
             self.reset_view()
             self._sync_frontier(L)
@@ -506,7 +425,7 @@ class Recorder:
             self.explored.append(self._eid[id(L["node"])])
             self.emit(idx, role, {})
         elif role == "for_action":
-            if next_role != "make_child":                   # hết hành động: thoát vòng for
+            if next_role != "make_child":
                 return
             self.reset_view()
             self.act = L["action"]
@@ -546,7 +465,7 @@ class Recorder:
             self.reset_view()
             self.emit(idx, role, {})
         else:
-            self.emit(idx, role, {})                        # make_root, new_frontier, new_explored, return_take, dòng lạ
+            self.emit(idx, role, {})
 
 
 class _TooBig(Exception):
@@ -554,8 +473,6 @@ class _TooBig(Exception):
 
 
 def quick(problem, limit=UCS_INFO["limit"]):
-    """(số bước của lời giải, số nút đã mở); None nếu không có lời giải hoặc phải mở quá `limit` nút.
-    Chạy chính hàm UCS nhưng không ghi từng dòng; đếm số nút đã mở bằng số lần UCS gọi problem.actions(...)."""
     opened = 0
 
     def counting_actions(state):
@@ -574,7 +491,6 @@ def quick(problem, limit=UCS_INFO["limit"]):
 
 
 def random_initial(current_goal=None, tries=120):
-    """Bài ngẫu nhiên: xáo trạng thái đầu tới khi UCS giải được trong giới hạn số nút. Trả về (trạng thái đầu, đích)."""
     for _ in range(tries):
         init, goal = random_start(current_goal)
         if quick(make_problem(init, goal)) is not None:
@@ -582,26 +498,19 @@ def random_initial(current_goal=None, tries=120):
     return init, goal
 
 
-# ------------------------------------------------------------------------------------------------------
-# 1.4  PHÁT LẠI VÀ PHIÊN LÀM VIỆC
-# ------------------------------------------------------------------------------------------------------
-# Player quản lý "đang xem sự kiện số mấy" như một trình phát video. SolutionReplay đi lần lượt qua các trạng thái của lời giải.
-# UCSSession gom mọi thứ không thuộc về việc vẽ: bài đang chạy, bản ghi UCS, con trỏ phát lại, kiểm tra bài tự đặt.
-
 SPEEDS = [0.25, 0.5, 1, 2, 4, 8, 16]
 
 
 class Player:
     def __init__(self, events, node_line):
         self.events = events
-        self.node_line = node_line      # dòng code "lấy nút ra khỏi frontier" (nút "Node kế" nhảy tới đó)
-        self.i = 0                      # đang ở sự kiện số mấy
-        self.t = 0.0                    # đã ở sự kiện này bao nhiêu giây
+        self.node_line = node_line
+        self.i = 0
+        self.t = 0.0
         self.playing = False
-        self.one = False                # đang chạy đúng một sự kiện (nút "Tiếp" / "Node kế")
+        self.one = False
         self.speed_i = 2
 
-    # ---------- thông tin hiện tại ----------
     @property
     def last(self):
         return len(self.events) - 1
@@ -612,7 +521,6 @@ class Player:
 
     @property
     def progress(self):
-        """0..1: đã đi được bao nhiêu phần của sự kiện hiện tại (để vẽ hiệu ứng)."""
         dur = self.current["dur"]
         return min(1.0, self.t / dur) if dur else 1.0
 
@@ -620,7 +528,6 @@ class Player:
     def speed(self):
         return SPEEDS[self.speed_i]
 
-    # ---------- các nút điều khiển ----------
     def seek(self, i):
         self.i = max(0, min(self.last, i))
         self.t = 0.0
@@ -642,7 +549,6 @@ class Player:
         self.seek(self.i - 1)
 
     def next_node(self):
-        """Nhảy tới lần lấy nút ra kế tiếp (dòng pop)."""
         self.playing = False
         j = self.i + 1
         while j < self.last and self.events[j]["line"] != self.node_line:
@@ -659,7 +565,6 @@ class Player:
     def faster(self):
         self.speed_i = min(len(SPEEDS) - 1, self.speed_i + 1)
 
-    # ---------- chạy theo thời gian ----------
     def advance(self, dt):
         if not (self.playing or self.one):
             return
@@ -678,21 +583,18 @@ class Player:
 
 
 class SolutionReplay:
-    """Đi qua từng trạng thái của lời giải (từ trạng thái đầu tới đích), mỗi trạng thái giữ `step` giây."""
-
     def __init__(self, states, actions, step, max_speed, hold):
-        self.states = states            # các trạng thái trên đường đi, đầu tiên là trạng thái đầu
-        self.actions = actions          # actions[k - 1] là hành động để tới trạng thái k
+        self.states = states
+        self.actions = actions
         self.step = step
-        self.max_speed = max_speed      # trần tốc độ (để không chạy quá nhanh khi bấm "+")
-        self.hold = hold                # đứng yên ở đích thêm bao lâu rồi tự kết thúc
+        self.max_speed = max_speed
+        self.hold = hold
         self.t = 0.0
         self.k = 0
         self.finished = False
 
     @property
     def n(self):
-        """Số bước của lời giải."""
         return len(self.states) - 1
 
     @property
@@ -701,7 +603,6 @@ class SolutionReplay:
 
     @property
     def action(self):
-        """Hành động vừa làm để tới trạng thái hiện tại (None nếu đang ở trạng thái đầu)."""
         return self.actions[self.k - 1] if self.k >= 1 else None
 
     def advance(self, dt, speed):
@@ -712,32 +613,28 @@ class SolutionReplay:
 
 
 class Check:
-    """Kết quả kiểm tra một bài: ok (được dùng không), level ("ok" / "warn" / "error"), msg (câu báo cho người dùng)."""
-
     def __init__(self, ok, level, msg):
         self.ok, self.level, self.msg = ok, level, msg
 
 
 class UCSSession:
     UNSOLVABLE_MSG = "Bài này không có lời giải."
-    REPLAY_STEP = 0.8               # mỗi trạng thái của lời giải hiện bao nhiêu giây
+    REPLAY_STEP = 0.8
     REPLAY_MAX_SPEED = 8.0
-    REPLAY_HOLD = 1.6               # đứng ở đích thêm bao lâu rồi tự tắt
+    REPLAY_HOLD = 1.6
 
     def __init__(self):
-        self.info = UCS_INFO                        # tên, giới hạn số nút, nhãn hai đèn kiểm tra
-        self.code = UCS_CODE                        # mã nguồn thật của hàm UCS để hiển thị
-        self.node_line = UCS_NODE_LINE              # dòng pop(frontier)
-        self.presets = PRESETS                      # [(nhãn, trạng thái đầu, trạng thái đích), ...]
-        self.preset = -1                            # đang dùng bài mẫu số mấy (-1: bài ngẫu nhiên / tự đặt)
-        self.notice = None                          # câu cần báo cho người dùng (giao diện lấy ra bằng pop_notice)
+        self.info = UCS_INFO
+        self.code = UCS_CODE
+        self.node_line = UCS_NODE_LINE
+        self.presets = PRESETS
+        self.preset = -1
+        self.notice = None
         self.player = None
         self.replay = None
         self.load_preset(min(DEFAULT_PRESET, len(self.presets) - 1))
 
-    # ---------- nạp bài ----------
     def load(self, init, goal):
-        """Nạp một bài mới: tạo Problem, chạy UCS và ghi lại từng dòng."""
         speed_i = self.player.speed_i if self.player else 2
         self.problem = make_problem(init, goal)
         self.init, self.goal = self.problem.initial_state, self.problem.goal_condition
@@ -757,18 +654,14 @@ class UCSSession:
         self.load(init, goal)
 
     def load_custom(self, init, goal):
-        """Nạp bài do người dùng tự đặt."""
         self.preset = -1
         self.load(init, goal)
 
-    # ---------- thông tin hiện tại ----------
     @property
     def ev(self):
         return self.player.current
 
     def node_status(self, eid):
-        """Một nút trong bảng đang ở trạng thái nào: "path" (trên đường lời giải), "current" (đang xét),
-        "explored" (đã mở), "frontier" (đang chờ) hay "other"."""
         ev = self.ev
         if ev["path"] and eid in ev["path"]:
             return "path"
@@ -784,7 +677,6 @@ class UCSSession:
         notice, self.notice = self.notice, None
         return notice
 
-    # ---------- chạy theo thời gian ----------
     def update(self, dt):
         self.player.advance(dt)
         if self.replay:
@@ -792,7 +684,6 @@ class UCSSession:
             if self.replay.finished:
                 self.replay = None
 
-    # ---------- chạy lời giải ----------
     def toggle_replay(self):
         if self.replay:
             self.replay = None
@@ -808,7 +699,6 @@ class UCSSession:
     def stop_replay(self):
         self.replay = None
 
-    # ---------- kiểm tra một bài tự đặt ----------
     def check(self, init, goal):
         if not solvable(init, goal):
             return Check(False, "error", self.UNSOLVABLE_MSG)
@@ -835,18 +725,18 @@ class VacuumSession(UCSSession):
 class VacuumEditor:
     def __init__(self, session):
         self.n = session.rooms
-        self.pos = room_index(session.init)             # robot bắt đầu ở phòng nào
+        self.pos = room_index(session.init)
         self.dirt = [v == "D" for v in session.init[1:]]
-        self.goal_pos = room_index(session.goal)        # đích: robot phải dừng ở phòng nào
+        self.goal_pos = room_index(session.goal)
 
     def change_rooms(self, delta):
         old = self.n
         n = max(MIN_ROOMS, min(MAX_ROOMS, old + delta))
         if n == old:
             return
-        self.dirt = self.dirt[:n] + [True] * max(0, n - len(self.dirt))     # phòng thêm vào thì cho bẩn
+        self.dirt = self.dirt[:n] + [True] * max(0, n - len(self.dirt))
         self.pos = min(self.pos, n - 1)
-        self.goal_pos = min(self.goal_pos, n - 1) if self.goal_pos < old - 1 else n - 1   # đích ở phòng cuối thì bám theo
+        self.goal_pos = min(self.goal_pos, n - 1) if self.goal_pos < old - 1 else n - 1
         self.n = n
 
     def set_start(self, i):
@@ -868,7 +758,6 @@ class VacuumEditor:
 
 
 def console_demo():
-    """Chạy UCS không cần giao diện và in từng bước cùng chi phí g."""
     problem = make_problem(INITIAL_STATE, GOAL_STATE)
     path = UCS(problem)
     if path is None:
@@ -886,17 +775,11 @@ def console_demo():
     print("Tổng chi phí:", total)
 
 
-# ======================================================================================================
-# Ranh giới: mọi thứ phía trên KHÔNG dùng pygame. `python <tệp> --console` dừng ngay tại đây.
-# ======================================================================================================
 if __name__ == "__main__" and "--console" in sys.argv:
     console_demo()
     raise SystemExit(0)
 
 
-# ======================================================================================================
-# PHẦN 2  GIAO DIỆN (pygame): chỉ vẽ và nhận phím / chuột. Mọi việc "làm gì" gọi sang PHẦN 1.
-# ======================================================================================================
 try:
     import pygame
 except ImportError:
@@ -904,9 +787,6 @@ except ImportError:
           "(nếu báo không có pip: python -m pip install pygame), rồi chạy lại.")
 
 
-# ------------------------------------------------------------------------------------------------------
-# 2.1  BẢNG MÀU
-# ------------------------------------------------------------------------------------------------------
 BG = (13, 17, 27)
 PANEL = (20, 26, 40)
 PANEL_L = (34, 43, 64)
@@ -919,23 +799,19 @@ RED = (255, 98, 112)
 GREEN = (104, 224, 150)
 GOLD = (255, 214, 90)
 
-ACCENT = (176, 146, 255)        # màu chủ đạo của UCS (tím)
-INK_ON_ACCENT = (10, 22, 30)    # màu chữ đặt trên nền ACCENT
-DIM_BORDER = (70, 82, 112)      # viền của thẻ không nổi bật
+ACCENT = (176, 146, 255)
+INK_ON_ACCENT = (10, 22, 30)
+DIM_BORDER = (70, 82, 112)
 LAMP_OFF = (84, 96, 120)
 
-LEVEL_COLOR = {"ok": GREEN, "warn": ORANGE, "error": RED}      # mức của một lời kiểm tra -> màu
+LEVEL_COLOR = {"ok": GREEN, "warn": ORANGE, "error": RED}
 
 
-# ------------------------------------------------------------------------------------------------------
-# 2.2  BỘ VẼ NHỎ (chữ, khung, nút, tô màu mã nguồn)
-# ------------------------------------------------------------------------------------------------------
-SC = 1.0                # tỉ lệ cửa sổ hiện tại so với hệ thiết kế
+SC = 1.0
 _CACHES = []
 
 
 def enable_dpi_awareness():
-    """Windows: tắt co giãn tự động của hệ điều hành để chữ không bị mờ."""
     try:
         ctypes.windll.shcore.SetProcessDpiAwareness(2)
     except Exception:
@@ -946,7 +822,6 @@ def enable_dpi_awareness():
 
 
 def register_cache(cache):
-    """Đăng ký một dict lưu hình đã vẽ sẵn; kit sẽ xóa nó mỗi khi đổi tỉ lệ cửa sổ."""
     _CACHES.append(cache)
     return cache
 
@@ -958,10 +833,7 @@ def set_scale(value):
         cache.clear()
 
 
-# ---------- toán màu và chuyển động mượt ----------
-
 def sm(v, target, k, dt):
-    """Đưa v tới gần target một cách mượt (k càng lớn càng nhanh)."""
     return v + (target - v) * (1 - math.exp(-k * dt))
 
 
@@ -972,8 +844,6 @@ def mix(a, b, t):
 def shade(c, k):
     return tuple(max(0, min(255, int(v * k))) for v in c)
 
-
-# ---------- vẽ hình ----------
 
 def _p(a):
     return (a[0] * SC, a[1] * SC)
@@ -989,7 +859,6 @@ def _w(w):
 
 
 def px_rect(rect):
-    """Rect trong hệ thiết kế -> Rect theo pixel thật của canvas."""
     return _r(rect)
 
 
@@ -1017,7 +886,6 @@ G = _Draw()
 
 
 def alpha_poly(dst, pts, rgba):
-    """Đa giác nửa trong suốt."""
     pp = [_p(q) for q in pts]
     xs, ys = [q[0] for q in pp], [q[1] for q in pp]
     x0, y0 = int(min(xs)) - 2, int(min(ys)) - 2
@@ -1031,8 +899,6 @@ def setclip(dst, rect):
     dst.set_clip(_r(rect))
 
 
-# ---------- chữ ----------
-
 _FONTS = {}
 
 
@@ -1042,7 +908,6 @@ def font(name, size, bold=False):
 
 
 def pfont(name, px, bold=False):
-    """Phông theo cỡ pixel thật (không nhân với SC)."""
     key = (name, px, bold)
     if key not in _FONTS:
         _FONTS[key] = pygame.font.SysFont(name, px, bold=bold)
@@ -1050,7 +915,6 @@ def pfont(name, px, bold=False):
 
 
 def tw(f, s):
-    """Chiều rộng của chuỗi s, tính theo hệ thiết kế."""
     return f.size(s)[0] / SC
 
 
@@ -1074,8 +938,6 @@ def wrap(s, f, width):
     return lines
 
 
-# ---------- khung và nút ----------
-
 def panel(dst, rect, title=None, accent=CYAN):
     G.rect(dst, PANEL, rect, border_radius=14)
     G.rect(dst, PANEL_L, rect, 1, border_radius=14)
@@ -1097,8 +959,6 @@ class Button:
         dst.blit(t, t.get_rect(center=(round(self.rect.centerx * SC), round(self.rect.centery * SC))))
 
 
-# ---------- khung mã nguồn: tô màu từ khóa ----------
-
 _TOKEN = re.compile(r"(?P<kw>\b(?:def|if|for|while|not|in|return|and|elif|is)\b)|(?P<fn>\b[A-Za-z_]\w*(?=\())|"
                     r"(?P<lit>\b(?:False|True|None)\b)")
 _TOKEN_COLOR = {"kw": (255, 130, 170), "fn": (110, 200, 255), "lit": (255, 190, 110)}
@@ -1106,13 +966,11 @@ _PLAIN = (214, 222, 240)
 
 
 def _halve_indent(line):
-    """Dòng code hiển thị thụt lề bằng một nửa cho gọn."""
     lead = len(line) - len(line.lstrip())
     return " " * (lead // 2) + line.lstrip()
 
 
 def render_code_lines(code, avail_w, size):
-    """Vẽ sẵn từng dòng code thành hai hình: sáng (dòng đang chạy) và tối. Chữ tự thu nhỏ nếu dòng dài nhất không vừa."""
     shown = [_halve_indent(ln) for ln in code]
     while size > 10 and max(tw(font("consolas", size), ln) for ln in shown) > avail_w:
         size -= 1
@@ -1138,49 +996,29 @@ def render_code_lines(code, avail_w, size):
     return out
 
 
-# ------------------------------------------------------------------------------------------------------
-# 2.3  KHUNG MÀN HÌNH CHUNG
-# ------------------------------------------------------------------------------------------------------
-# UCSScreen vẽ phần khung giống nhau của mọi bài toán:
-#   đầu trang         tên thuật toán, các ô số liệu (Đã mở, Frontier, Nút sinh ra, Chi phí g), đích
-#   khung mã nguồn    mã nguồn thật của hàm UCS, dòng đang chạy sáng lên, lời giải thích bên dưới
-#   bảng node         mỗi nút một thẻ, xếp theo độ sâu, góc thẻ ghi chi phí g
-#   FRONTIER          hàng đợi ưu tiên: thẻ nào g nhỏ nhất đứng đầu
-#   EXPLORED          các nút đã mở
-#   thanh điều khiển  Phát / Tiếp / Lùi / bài mẫu / Ngẫu nhiên / Tự đặt / Chạy lời giải
-# Mọi việc "làm gì" nằm ở self.session (UCSSession, phần 1.4). Lớp này chỉ gọi session rồi vẽ kết quả.
-# Lớp con (mục 2.5) bổ sung phần vẽ riêng của bài toán qua các hàm "HOOK".
-
-# ----- màu và chữ theo "phán quyết" của dòng kiểm tra nút con -----
 VERDICT_COLOR = {None: CYAN, "ok": GREEN, "dup": RED, "goal": GOLD, "queued": GREEN, "replace": GOLD}
 VERDICT_TEXT = {"ok": "Nút mới → xét tiếp", "dup": "Trùng → BỎ", "goal": "ĐÍCH!",
                 "queued": "Vào hàng đợi ưu tiên", "replace": "Rẻ hơn → thay nút cũ"}
 
-# ----- kiểu thẻ trong bảng node theo trạng thái của nút (xem UCSSession.node_status): (màu viền, độ dày, độ đậm) -----
 NODE_STYLE = {"path": (GOLD, 3, 1.0), "current": (ORANGE, 3, 1.0), "explored": (DIM_BORDER, 1, 0.55),
               "frontier": (BLUE, 2, 1.0), "other": (DIM_BORDER, 1, 1.0)}
 
-# ----- hai cỡ của khối "hai đèn + biểu ngữ phán quyết" -----
 VERDICT_ROOMY = dict(row_h=28, lamp_o=11, lamp_i=8, label_fs=13, tag_fs=15, label_x=46, tag_dx=18, bw=260, bh=34, bdy=62, banner_fs=17)
 VERDICT_COMPACT = dict(row_h=22, lamp_o=9, lamp_i=6, label_fs=12, tag_fs=13, label_x=44, tag_dx=16, bw=240, bh=28, bdy=48, banner_fs=15)
 
 
 class Layout:
-    """Vị trí các khung trên màn hình (toạ độ hệ thiết kế). Mỗi app tự khai báo một bộ."""
-
     def __init__(self, **kw):
-        self.q_x = 150              # x bắt đầu của hàng thẻ trong FRONTIER và EXPLORED
-        self.preset_label = True    # có ghi chữ "Bài mẫu:" bên trái hàng nút bài mẫu không (cần chỗ trống)
+        self.q_x = 150
+        self.preset_label = True
         self.__dict__.update(kw)
 
 
 class Metrics:
-    """Kích thước thẻ trong từng khung. Cố định với 8-puzzle, đổi theo số phòng với robot hút bụi."""
-
     def __init__(self, cell, q, e):
-        self.cell_w, self.cell_h, self.cell_gap, self.section_gap = cell    # thẻ trong bảng node
-        self.q_w, self.q_h, self.q_pitch, self.q_max = q                    # thẻ trong FRONTIER (rộng, cao, bước, tối đa)
-        self.e_w, self.e_h, self.e_pitch, self.e_max = e                    # thẻ trong EXPLORED
+        self.cell_w, self.cell_h, self.cell_gap, self.section_gap = cell
+        self.q_w, self.q_h, self.q_pitch, self.q_max = q
+        self.e_w, self.e_h, self.e_pitch, self.e_max = e
 
 
 class UCSScreen:
@@ -1190,48 +1028,36 @@ class UCSScreen:
     TABLE_TITLE = ""
     VERDICT_STYLE = VERDICT_ROOMY
 
-    # =====================================================================
-    # HOOK: mỗi app bài toán ghi đè các hàm này
-    # =====================================================================
     def build_metrics(self):
-        """Trả về Metrics theo bài đang nạp."""
         raise NotImplementedError
 
     def draw_card(self, s, state, cx, cy, w, h, scale, alpha):
-        """Vẽ một trạng thái thành thẻ nhỏ (dùng trong bảng node, FRONTIER, EXPLORED). Trả về Rect đã vẽ."""
         raise NotImplementedError
 
     def anchors(self):
-        """Hai điểm mà thẻ bay tới / bay ra: {"child": (x, y), "node": (x, y)}."""
         raise NotImplementedError
 
     def draw_goal(self, s, x):
-        """Vẽ đích ở đầu trang, bên trái ô số liệu đầu tiên (x là mép trái của dải ô số liệu)."""
         raise NotImplementedError
 
     def draw_side(self, s, ev, p):
-        """Vẽ khung bên phải: nút đang xét, nút con, hai đèn kiểm tra."""
         raise NotImplementedError
 
     def draw_stage(self, s, ev, p):
-        """Vẽ phần minh họa lớn (ngôi nhà của robot). 8-puzzle không dùng."""
+        pass
 
     def update_stage(self, dt, ev):
-        """Cập nhật hiệu ứng chuyển động của bàn cờ / ngôi nhà theo sự kiện hiện tại."""
+        pass
 
     def on_loaded(self):
-        """Gọi sau mỗi lần nạp bài mới."""
+        pass
 
     def on_rescale(self):
-        """Gọi khi đổi kích thước cửa sổ (xóa các hình đã vẽ sẵn)."""
+        pass
 
     def open_editor(self):
-        """Mở hộp thoại tự đặt: tạo một dialog và gán vào self.dialog."""
         raise NotImplementedError
 
-    # =====================================================================
-    # Khởi tạo
-    # =====================================================================
     def __init__(self, session):
         pygame.init()
         L = self.LAYOUT
@@ -1245,7 +1071,7 @@ class UCSScreen:
         self.clock = pygame.time.Clock()
         self.mouse = (0, 0)
         self.toast = ("", 0.0)
-        self.dialog = None                      # hộp thoại đang mở (nếu có)
+        self.dialog = None
         self.cap_text, self.cap_age = "", 0.0
         self.bar_y = L.code.y + 36.0
         self.speed_x = 0
@@ -1260,7 +1086,7 @@ class UCSScreen:
             buttons.append(Button((bx, y, w, 40), label, key))
             bx += w + 8
             if key == "slow":
-                self.speed_x = bx - 8 + 6       # chỗ ghi "x1", "x2"... giữa hai nút − và +
+                self.speed_x = bx - 8 + 6
                 bx += 56
         bx = L.preset_x
         for i, (label, _, _) in enumerate(self.session.presets):
@@ -1286,9 +1112,8 @@ class UCSScreen:
         self.on_rescale()
 
     def reload_view(self):
-        """Gọi mỗi khi session nạp bài mới: đặt lại các hiệu ứng."""
         self.M = self.build_metrics()
-        self.anim_tab, self.anim_q, self.anim_e = {}, {}, {}      # vị trí đang bay của thẻ trong 3 khung
+        self.anim_tab, self.anim_q, self.anim_e = {}, {}, {}
         self.scroll = 0.0
         self.lamps = [[70, 80, 100], [70, 80, 100]]
         self.banner_key, self.banner_age = None, 1.0
@@ -1299,9 +1124,6 @@ class UCSScreen:
     def ev(self):
         return self.session.ev
 
-    # =====================================================================
-    # Nhận lệnh từ nút bấm / phím
-    # =====================================================================
     def press(self, key):
         ss, player = self.session, self.session.player
         if key == "play":
@@ -1336,7 +1158,6 @@ class UCSScreen:
         self.show_notice()
 
     def apply_custom(self, init, goal):
-        """Hộp thoại gọi khi bấm Áp dụng."""
         self.session.load_custom(init, goal)
         self.reload_view()
 
@@ -1345,16 +1166,13 @@ class UCSScreen:
         if notice:
             self.toast = (notice, 3.0)
 
-    # =====================================================================
-    # Cập nhật hiệu ứng mỗi khung hình
-    # =====================================================================
     def update(self, dt):
         ss, L = self.session, self.LAYOUT
         self.toast = (self.toast[0], max(0.0, self.toast[1] - dt))
         ss.update(dt)
         ev = ss.ev
         self.update_stage(dt, ev)
-        for k in range(2):                                  # hai đèn kiểm tra đổi màu mượt
+        for k in range(2):
             g = ev["gate"][k]
             tgt = LAMP_OFF if g is None else (RED if g else GREEN)
             self.lamps[k] = [sm(self.lamps[k][j], tgt[j], 12, dt) for j in range(3)]
@@ -1371,7 +1189,6 @@ class UCSScreen:
         self.update_explored(dt, ev)
 
     def table_layout(self, tn):
-        """Xếp các nút theo độ sâu: trả về (vị trí từng nút, tiêu đề từng độ sâu, tổng chiều cao)."""
         M, nodes = self.M, self.session.rec.nodes
         cols = max(1, int((self.LAYOUT.tab.w - 28 + M.cell_gap) // (M.cell_w + M.cell_gap)))
         by_depth = {}
@@ -1396,7 +1213,7 @@ class UCSScreen:
         focus = ev["node_eid"] if ev["node_eid"] is not None else (tn - 1 if tn else None)
         if ev["child_eid"] is not None and ev["child_eid"] < tn:
             focus = ev["child_eid"]
-        if focus is not None and focus in self.tpos:                    # cuộn bảng tới nút đang xét
+        if focus is not None and focus in self.tpos:
             tgt = self.tpos[focus][1] - view_h * 0.4
             self.scroll = sm(self.scroll, max(0, min(tgt, max(0, self.ttotal - view_h))), 5, dt)
         cb = self.anchors()["child"]
@@ -1405,7 +1222,7 @@ class UCSScreen:
                 del self.anim_tab[eid]
         for eid, (x, y) in self.tpos.items():
             a = self.anim_tab.get(eid)
-            if a is None:                                               # nút mới bay ra từ ô "child"
+            if a is None:
                 a = self.anim_tab[eid] = [cb[0] - tab.x - M.cell_w / 2, cb[1] - tab.y - 36 + self.scroll - M.cell_h / 2, 0.35, 0.0]
             a[0], a[1] = sm(a[0], x, 7, dt), sm(a[1], y, 7, dt)
             a[2], a[3] = sm(a[2], 1.0, 7, dt), sm(a[3], 1.0, 9, dt)
@@ -1417,7 +1234,7 @@ class UCSScreen:
         for eid in list(self.anim_q):
             if eid >= ev["tn"]:
                 del self.anim_q[eid]
-        for i, eid in enumerate(fr):                                    # nút đang chờ: bay tới đúng chỗ trong hàng đợi
+        for i, eid in enumerate(fr):
             a = self.anim_q.get(eid)
             if a is None:
                 a = self.anim_q[eid] = [cb[0], cb[1], 0.4, 0.0, False]
@@ -1427,7 +1244,7 @@ class UCSScreen:
             a[2] = sm(a[2], 1.0, 8, dt)
             a[3] = sm(a[3], 1.0 if i < M.q_max else 0.0, 8, dt)
         gone = []
-        for eid, a in self.anim_q.items():                              # nút rời hàng đợi: bay về ô "node" rồi mờ dần
+        for eid, a in self.anim_q.items():
             if eid not in fr:
                 a[4] = True
                 a[0], a[1] = sm(a[0], nb[0], 7, dt), sm(a[1], nb[1], 7, dt)
@@ -1454,9 +1271,6 @@ class UCSScreen:
             a[2] = sm(a[2], 1.0, 8, dt)
             a[3] = sm(a[3], 1.0 if idx >= 0 else 0.0, 8, dt)
 
-    # =====================================================================
-    # Vẽ
-    # =====================================================================
     def draw(self):
         s, L = self.canvas, self.LAYOUT
         s.fill(BG)
@@ -1481,7 +1295,6 @@ class UCSScreen:
             self.dialog.draw(s, self.mouse)
 
     def cost_badge(self, s, r, g):
-        """Huy hiệu tròn nhỏ ghi chi phí g ở góc trên bên phải một thẻ."""
         if g is None:
             return
         f = font("segoeui", 11, True)
@@ -1507,7 +1320,7 @@ class UCSScreen:
             text(s, str(val), f2, col, (r.centerx, r.y + 22), "midtop")
             x = r.x - 8
         self.draw_goal(s, x)
-        cont = pygame.Rect(494, 10, 282, 64)                    # thẻ ghi tên thuật toán đang chạy
+        cont = pygame.Rect(494, 10, 282, 64)
         G.rect(s, (16, 21, 34), cont, border_radius=18)
         G.rect(s, PANEL_L, cont, 1, border_radius=18)
         pill = pygame.Rect(500, 16, 270, 52)
@@ -1522,7 +1335,7 @@ class UCSScreen:
         panel(s, rect, f"mã nguồn  {self.session.info['name']}(problem)", ACCENT)
         G.rect(s, shade(ACCENT, 0.6), rect, 2, border_radius=14)
         top = rect.y + 36
-        G.rect(s, (24, 32, 52), (rect.x + 8, self.bar_y, rect.w - 16, L.line_h), border_radius=6)     # thanh sáng ở dòng đang chạy
+        G.rect(s, (24, 32, 52), (rect.x + 8, self.bar_y, rect.w - 16, L.line_h), border_radius=6)
         glow = pygame.Surface((round((rect.w - 16) * SC), round(L.line_h * SC)), pygame.SRCALPHA)
         glow.fill((*ACCENT, 40))
         s.blit(glow, (round((rect.x + 8) * SC), round(self.bar_y * SC)))
@@ -1535,7 +1348,7 @@ class UCSScreen:
             s.blit(bright if active else dim, (round((rect.x + 46) * SC), round((y - 2) * SC)))
         text(s, f"dòng {ev['line'] + 1} · sự kiện {self.session.player.i + 1}/{len(self.session.player.events)}",
              font("segoeui", 13), MUTED, (rect.right - 14, rect.y + 12), "topright")
-        cap = pygame.Rect(rect.x + 10, rect.bottom - 72, rect.w - 20, 62)                             # câu giải thích dòng đang chạy
+        cap = pygame.Rect(rect.x + 10, rect.bottom - 72, rect.w - 20, 62)
         G.rect(s, (14, 20, 34), cap, border_radius=10)
         G.rect(s, PANEL_L, cap, 1, border_radius=10)
         a = min(1.0, self.cap_age / 0.25)
@@ -1550,7 +1363,7 @@ class UCSScreen:
         clip = s.get_clip()
         setclip(s, view)
         oy = tab.y + 36 - self.scroll
-        for d, y, n in self.theads:                                     # tiêu đề từng độ sâu
+        for d, y, n in self.theads:
             yy = oy + y
             if view.y - 30 < yy < view.bottom:
                 text(s, f"Độ sâu {d}", font("segoeui", 14, True), GOLD, (tab.x + 18, yy + 2))
@@ -1558,7 +1371,7 @@ class UCSScreen:
                 G.line(s, PANEL_L, (tab.x + 14, yy + 21), (tab.right - 14, yy + 21))
         nodes = ss.rec.nodes
         pulse = 0.5 + 0.5 * math.sin(pygame.time.get_ticks() / 220)
-        order = sorted(self.anim_tab, key=lambda e: (e == ev["node_eid"], e in ev["path"]))      # nút đang xét và đường lời giải vẽ sau cùng
+        order = sorted(self.anim_tab, key=lambda e: (e == ev["node_eid"], e in ev["path"]))
         for eid in order:
             x, y, sc, al = self.anim_tab[eid]
             cx, cy = tab.x + x + M.cell_w / 2, oy + y + M.cell_h / 2
@@ -1575,11 +1388,11 @@ class UCSScreen:
             G.rect(s, col, r.inflate(2, 2), bw, border_radius=8)
             self.cost_badge(s, r, nodes[eid]["cost"])
         ne = ev["node_eid"]
-        if ne is not None and ne in self.anim_tab and nodes[ne]["parent"] in self.anim_tab:            # nối nút đang xét với nút cha
+        if ne is not None and ne in self.anim_tab and nodes[ne]["parent"] in self.anim_tab:
             a, b = self.anim_tab[ne], self.anim_tab[nodes[ne]["parent"]]
             G.line(s, shade(ORANGE, 0.7), (tab.x + a[0] + M.cell_w / 2, oy + a[1] + M.cell_h / 2),
                    (tab.x + b[0] + M.cell_w / 2, oy + b[1] + M.cell_h / 2), 2)
-        if ev["path"]:                                                  # đường lời giải
+        if ev["path"]:
             pts = [(tab.x + self.anim_tab[e][0] + M.cell_w / 2, oy + self.anim_tab[e][1] + M.cell_h / 2)
                    for e in ev["path"] if e in self.anim_tab]
             if len(pts) > 1:
@@ -1589,7 +1402,7 @@ class UCSScreen:
                 for q in pts[:n + 1]:
                     G.circle(s, GOLD, q, 5)
         s.set_clip(clip)
-        if self.ttotal > view.h:                                        # thanh cuộn
+        if self.ttotal > view.h:
             th = max(30, view.h * view.h / self.ttotal)
             ty = view.y + (view.h - th) * (self.scroll / max(1, self.ttotal - view.h))
             G.rect(s, PANEL_L, (tab.right - 8, ty, 4, th), border_radius=2)
@@ -1604,7 +1417,7 @@ class UCSScreen:
         text(s, f"{len(ev['frontier'])} nút", font("segoeui", 13), MUTED, (26, L.q_y + 62))
         belt = pygame.Rect(L.q_x - 8, L.q_y + 28, M.q_max * M.q_pitch + 2, 64)
         G.rect(s, (14, 20, 34), belt, border_radius=10)
-        off = (pygame.time.get_ticks() / 60) % 16 if self.session.player.playing else 0              # băng chuyền chạy khi đang phát
+        off = (pygame.time.get_ticks() / 60) % 16 if self.session.player.playing else 0
         for x in range(int(belt.x + 8 - off), belt.right - 8, 16):
             if x > belt.x + 4:
                 G.line(s, (26, 34, 54), (x, belt.bottom - 5), (x + 8, belt.bottom - 5), 2)
@@ -1617,7 +1430,7 @@ class UCSScreen:
             if not leaving:
                 G.rect(s, RED if eid == ev["match"] else BLUE, r.inflate(2, 2), 3 if eid == ev["match"] else 2, border_radius=8)
                 self.cost_badge(s, r, nodes[eid]["cost"])
-        if ev["kind"] == "scan" and ev["frontier"]:                    # khung dò qua từng nút khi tìm nút trùng trong frontier
+        if ev["kind"] == "scan" and ev["frontier"]:
             fr = ev["frontier"]
             lim = fr.index(ev["scan_match"]) if ev["scan_match"] in fr else len(fr) - 1
             ci = min(lim, int(min(1.0, p * 1.15) * lim + 0.5)) if lim else 0
@@ -1649,7 +1462,7 @@ class UCSScreen:
     def draw_controls(self, s):
         L, ss = self.LAYOUT, self.session
         player = ss.player
-        bar = pygame.Rect(12, L.bar_y, L.W - 24, 6)                     # thanh tiến độ
+        bar = pygame.Rect(12, L.bar_y, L.W - 24, 6)
         G.rect(s, PANEL_L, bar, border_radius=3)
         frac = (player.i + player.progress) / max(1, player.last + 1)
         G.rect(s, ACCENT, (bar.x, bar.y, max(6, bar.w * frac), bar.h), border_radius=3)
@@ -1666,9 +1479,7 @@ class UCSScreen:
             first = next(b for b in self.buttons if b.key == "p0")
             text(s, "Bài mẫu:", font("segoeui", 14), MUTED, (first.rect.x - 8, L.btn_y + 20), "midright")
 
-    # ---------- khối dùng chung cho khung bên phải ----------
     def draw_verdict(self, s, area, y, ev, p):
-        """Hai đèn kiểm tra (nhãn lấy từ UCS_INFO ở mục 1.3) và biểu ngữ kết luận ("Nút mới", "Trùng → BỎ", ...)."""
         v = self.VERDICT_STYLE
         for k, label in enumerate(self.session.info["gates"]):
             yy = y + k * v["row_h"]
@@ -1690,14 +1501,10 @@ class UCSScreen:
             text(s, VERDICT_TEXT[vb], font("segoeui", v["banner_fs"], True), col, r.center, "center", alpha=ease)
 
     def flash_duplicate(self, s, rect, p):
-        """Nhấp nháy đỏ lên thẻ nút con khi nó bị bỏ vì trùng."""
         flash = pygame.Surface((round(rect.w * SC), round(rect.h * SC)), pygame.SRCALPHA)
         flash.fill((255, 98, 112, int(70 * (0.5 + 0.5 * math.sin(p * 12)))))
         s.blit(flash, (round(rect.x * SC), round(rect.y * SC)))
 
-    # =====================================================================
-    # Vòng lặp chính: nhận phím / chuột rồi gọi press()
-    # =====================================================================
     def to_canvas(self, pos):
         L = self.LAYOUT
         ww, wh = self.win.get_size()
@@ -1725,7 +1532,7 @@ class UCSScreen:
             if b.rect.collidepoint(m):
                 self.press(b.key)
                 return
-        if L.bar_y - 6 <= m[1] <= L.bar_y + 12 and 12 <= m[0] <= L.W - 12:                    # bấm lên thanh tiến độ để tua
+        if L.bar_y - 6 <= m[1] <= L.bar_y + 12 and 12 <= m[0] <= L.W - 12:
             self.session.stop_replay()
             self.session.player.seek(int((m[0] - 12) / (L.W - 24) * len(self.session.player.events)))
 
@@ -1755,13 +1562,10 @@ class UCSScreen:
             pygame.display.flip()
 
 
-# ------------------------------------------------------------------------------------------------------
-# 2.4  HÌNH VẼ RIÊNG CỦA ROBOT HÚT BỤI: ngôi nhà, robot và thẻ trạng thái
-# ------------------------------------------------------------------------------------------------------
 ROOM_TYPES = ["living", "kitchen", "bedroom", "bath", "study", "hall"]
 ROOM_NAMES = {"living": "Phòng khách", "kitchen": "Bếp", "bedroom": "Phòng ngủ", "bath": "Phòng tắm",
               "study": "Làm việc", "hall": "Hành lang", "storage": "Kho"}
-SCENE = pygame.Rect(524, 92, 864, 340)         # vùng ngôi nhà trên màn hình
+SCENE = pygame.Rect(524, 92, 864, 340)
 
 
 ISO = {"TW": 100.0, "TH": 50.0, "OX": 0.0, "OY": 0.0, "ZK": 1.0}
@@ -2130,7 +1934,6 @@ def mini_state(state, w, h):
 
 
 def blit_state(dst, state, cx, cy, w, h, scale=1.0, alpha=1.0):
-    """Vẽ thẻ nhỏ `state` kích thước w x h tâm (cx, cy). Trả về Rect đã vẽ."""
     img = mini_state(state, w, h)
     owned = False
     if abs(scale - 1) > 0.02:
@@ -2148,9 +1951,9 @@ def blit_state(dst, state, cx, cy, w, h, scale=1.0, alpha=1.0):
 class BigCard:
     def __init__(self, rect):
         self.rect = pygame.Rect(rect)
-        self.n = 0                  # số phòng đang vẽ
-        self.rx = None              # vị trí ngang của robot (trượt mượt)
-        self.dirt = []              # mức bẩn của từng phòng, 0..1 (đổi màu mượt)
+        self.n = 0
+        self.rx = None
+        self.dirt = []
         self.alpha = 1.0
 
     def reset(self):
@@ -2204,9 +2007,6 @@ class BigCard:
         G.circle(s, fd(ORANGE), (cx, top + 15), 3.5)
 
 
-# ------------------------------------------------------------------------------------------------------
-# 2.5  MÀN HÌNH ROBOT HÚT BỤI VÀ HỘP THOẠI TỰ ĐẶT
-# ------------------------------------------------------------------------------------------------------
 ACTION_LABEL = {"Suck": "↓ Suck (hút bụi)", "Left": "← Left", "Right": "Right →"}
 
 
@@ -2224,8 +2024,8 @@ class VacuumScreen(UCSScreen):
         self.scene = Scene()
         self.node_card = BigCard((side.x + 12, side.y + 28, side.w - 24, 64))
         self.child_card = BigCard((side.x + 12, side.y + 130, side.w - 24, 64))
-        self.child_cache = None             # trạng thái nút con gần nhất (để thẻ child không trống khi chưa có nút con)
-        self.s_pos, self.s_dirt, self.s_theta, self.spin = 0.0, [], 0.0, 0.0    # chuyển động của robot và bụi trong nhà
+        self.child_cache = None
+        self.s_pos, self.s_dirt, self.s_theta, self.spin = 0.0, [], 0.0, 0.0
         self.sucking, self.particles = False, []
         super().__init__(VacuumSession())
 
@@ -2237,9 +2037,8 @@ class VacuumScreen(UCSScreen):
     def SUBTITLE(self):
         return f"Robot hút bụi · {self.n} phòng"
 
-    # ---------- phần riêng: kích thước thẻ, vị trí, hình vẽ ----------
     def build_metrics(self):
-        L, w = self.LAYOUT, max(76, 16 * self.n + 16)                # thẻ rộng ra khi nhiều phòng
+        L, w = self.LAYOUT, max(76, 16 * self.n + 16)
         room = L.W - 24 - L.q_x - 40
         return Metrics(cell=(w, 50, 8, 6), q=(w, 50, w + 10, max(4, int(room // (w + 10)))), e=(w - 6, 46, w, max(4, int(room // w))))
 
@@ -2267,7 +2066,6 @@ class VacuumScreen(UCSScreen):
     def on_rescale(self):
         self.scene.bg = None
 
-    # ---------- chuyển động của robot ----------
     def update_stage(self, dt, ev):
         replay = self.session.replay
         self.update_scene(replay.state if replay else ev["node_state"], dt)
@@ -2281,7 +2079,6 @@ class VacuumScreen(UCSScreen):
         return ev["child"][0] if ev["child"] else (self.child_cache or ev["node_state"])
 
     def update_scene(self, state, dt):
-        """Robot trượt sang phòng của `state`, quay mặt theo hướng đi, hút bụi ở phòng vừa sạch."""
         sc = self.scene
         target = float(room_index(state))
         old = self.s_pos
@@ -2308,7 +2105,6 @@ class VacuumScreen(UCSScreen):
             if p[3] > 0.45:
                 self.particles.remove(p)
 
-    # ---------- ngôi nhà ----------
     def draw_stage(self, s, ev, p):
         sc, n = self.scene, self.n
         if sc.bg is None:
@@ -2319,14 +2115,14 @@ class VacuumScreen(UCSScreen):
         s.blit(sc.bg, rp.topleft, rp)
         clip = s.get_clip()
         setclip(s, SCENE)
-        for i in range(n):                                              # phòng sạch: sàn sáng lên
+        for i in range(n):
             gr, gc = sc.cell_of(i)
             r0, c0 = sc.origin(gr, gc)
             cl = 1 - self.s_dirt[i]
             if cl > 0.02:
                 alpha_poly(s, [P(r0, c0), P(r0, c0 + sc.RS), P(r0 + sc.RS, c0 + sc.RS), P(r0 + sc.RS, c0)], (255, 255, 255, int(46 * cl)))
         pulse = 0.5 + 0.5 * math.sin(pygame.time.get_ticks() / 260)
-        for i in range(n):                                              # phòng bẩn: vệt bụi và vòng vàng nhấp nháy
+        for i in range(n):
             d = self.s_dirt[i]
             if d < 0.03:
                 continue
@@ -2345,14 +2141,14 @@ class VacuumScreen(UCSScreen):
         rc, cc = sc.pos_at(self.s_pos)
         rd = rc + cc
         drawn = False
-        for depth, fn in sc.objs:                                       # đồ đạc và robot xếp theo độ sâu để che nhau đúng
+        for depth, fn in sc.objs:
             if not drawn and depth >= rd:
                 draw_robot(s, rc, cc, self.s_theta, self.spin, 0.44, self.sucking)
                 drawn = True
             fn(s)
         if not drawn:
             draw_robot(s, rc, cc, self.s_theta, self.spin, 0.44, self.sucking)
-        for i in range(n):                                              # nhãn phòng A, B, C...
+        for i in range(n):
             gr, gc = sc.cell_of(i)
             r0, c0 = sc.origin(gr, gc)
             x, y = P(r0 + sc.RS - 0.28, c0 + 0.36)
@@ -2360,13 +2156,13 @@ class VacuumScreen(UCSScreen):
             r = pygame.Rect(x - 13, y - 10, 26, 20)
             G.rect(s, ACCENT if on else (30, 38, 58), r, border_radius=6)
             text(s, letter(i), font("segoeui", 14, True), INK_ON_ACCENT if on else TEXT, r.center, "center")
-        for pr, pc, z, age in self.particles:                           # hạt bụi bị hút vào robot
+        for pr, pc, z, age in self.particles:
             x0, y0 = P(pr, pc, z)
             x1, y1 = P(rc, cc, 18)
             t = age / 0.45
             G.circle(s, (170, 162, 152), (x0 + (x1 - x0) * t, y0 + (y1 - y0) * t), 3)
         replay = self.session.replay
-        if ev["child"] and not replay:                                  # mũi tên báo robot sắp đi đâu
+        if ev["child"] and not replay:
             self.draw_intent(s, ev)
         s.set_clip(clip)
         G.rect(s, PANEL_L, SCENE, 1, border_radius=14)
@@ -2379,7 +2175,6 @@ class VacuumScreen(UCSScreen):
                  GREEN, chip.center, "center")
 
     def draw_intent(self, s, ev):
-        """Đường nét đứt từ phòng hiện tại tới phòng nút con (hoặc vòng tròn nếu đứng yên) kèm tên hành động."""
         sc = self.scene
         a_idx, b_idx = room_index(ev["node_state"]), room_index(ev["child"][0])
         if a_idx != b_idx:
@@ -2401,13 +2196,12 @@ class VacuumScreen(UCSScreen):
         G.rect(s, ACCENT, chip, 2, border_radius=13)
         text(s, ev["act"], font("segoeui", 14, True), ACCENT, chip.center, "center")
 
-    # ---------- khung bên phải: nút đang xét ----------
     def draw_side(self, s, ev, p):
         r, nc, cc = self.LAYOUT.side, self.node_card, self.child_card
         panel(s, r, "nút đang xét", ORANGE)
         text(s, f"g = {ev['node_cost']}", font("segoeui", 12), GOLD, (r.right - 14, r.y + 12), "topright")
         nc.draw(s, "node", ORANGE, ev["node_state"])
-        if ev["act"]:                                                   # hành động đang thử
+        if ev["act"]:
             chip = pygame.Rect(0, 0, 160, 22)
             chip.midtop = (r.centerx, nc.rect.bottom + 6)
             G.rect(s, shade(ACCENT, 0.3), chip, border_radius=11)
@@ -2426,7 +2220,6 @@ class VacuumScreen(UCSScreen):
 
 
 class VacuumDialog:
-    """Hộp thoại "Tự đặt": vẽ và nhận chuột. Việc đổi số phòng, chọn bụi, áp dụng do VacuumEditor (mục 1.4) làm."""
     MOD = pygame.Rect(320, 210, 760, 520)
 
     def __init__(self, screen):
@@ -2445,7 +2238,6 @@ class VacuumDialog:
         return self.MOD.x + 40 + i * w, w
 
     def rects(self, i):
-        """Ba ô của phòng i: chọn nơi robot bắt đầu, bật/tắt bụi, chọn phòng đích."""
         x, w = self.column(i)
         M = self.MOD
         return (pygame.Rect(x + 6, M.y + 150, w - 12, 34), pygame.Rect(x + 6, M.y + 224, w - 12, 84),
@@ -2518,11 +2310,6 @@ class VacuumDialog:
         for b in self.buttons:
             b.active = b.key == "apply"
             b.draw(s, mouse)
-
-
-# ------------------------------------------------------------------------------------------------------
-# 2.6  CHẠY
-# ------------------------------------------------------------------------------------------------------
 
 
 def main():

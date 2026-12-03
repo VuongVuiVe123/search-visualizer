@@ -1,24 +1,3 @@
-"""DLS (Depth-Limited Search) cho bài ROBOT HÚT BỤI: MỘT TỆP, chạy độc lập (không cần thư mục nào khác).
-
-Chạy:
-    pip install pygame
-    python vacuum_dls.py                 mở cửa sổ trực quan hóa từng dòng code
-    python vacuum_dls.py --console       chỉ chạy phần LOGIC và in kết quả ra màn hình (không cần pygame)
-
-Tệp chia làm hai phần, ngăn cách bằng một dòng kẻ lớn. Phần 1 không dùng pygame; phần 2 chỉ vẽ.
-
-  PHẦN 1  LOGIC (thuật toán, bài toán, điều khiển), không dùng pygame
-      1.1  Thuật toán DLS               Node, Problem, child_node, solution, recursive_dls, DLS
-      1.2  Bài toán robot hút bụi       trạng thái đầu / đích, actions, result, bài mẫu (kèm giới hạn độ sâu)
-      1.3  Ghi lại từng dòng của DLS    Recorder: chạy chính hàm DLS (cả các lần gọi đệ quy), ghi một "sự kiện" sau mỗi dòng
-      1.4  Phát lại và phiên làm việc   Player, SolutionReplay, DLSSession, hộp thoại "Tự đặt" (mô hình)
-  PHẦN 2  GIAO DIỆN (pygame), chỉ vẽ và nhận phím / chuột, gọi sang phần 1 để làm việc
-      2.1  Bảng màu    2.2  Bộ vẽ nhỏ    2.3  Khung màn hình chung    2.4  Hình vẽ riêng    2.5  Màn hình và hộp thoại    2.6  main
-
-Phím tắt: Space phát / dừng · Phải / Trái tiếp / lùi một dòng · N nhảy tới nút kế · R về đầu · Lên / Xuống đổi tốc độ
-          [ / ] giảm / tăng giới hạn độ sâu · G bài ngẫu nhiên · T tự đặt · V chạy lời giải · 1-9 chọn bài mẫu
-          F11 toàn màn hình · Esc thoát
-"""
 import ctypes
 import inspect
 import math
@@ -31,7 +10,6 @@ if sys.version_info < (3, 8):
 
 
 def _stop(message):
-    """Báo lỗi bằng tiếng Việt và giữ cửa sổ lại (khi bấm đúp để chạy), thay vì in một đống traceback."""
     print("\n" + message + "\n")
     try:
         input("Bấm Enter để đóng...")
@@ -40,33 +18,19 @@ def _stop(message):
     raise SystemExit(1)
 
 
-# ======================================================================================================
-# PHẦN 1  LOGIC (không dùng pygame)
-# ======================================================================================================
-
-# ------------------------------------------------------------------------------------------------------
-# 1.1  THUẬT TOÁN DLS
-# ------------------------------------------------------------------------------------------------------
-# DLS (Depth-Limited Search, tìm kiếm giới hạn độ sâu) là DFS viết bằng ĐỆ QUY nhưng không đi sâu quá `limit` bước:
-#   - mỗi lần gọi đệ quy xuống nút con thì limit giảm 1; tới limit == 0 thì dừng nhánh đó, trả về "cutoff" (bị cắt);
-#   - kết quả có 3 loại: lời giải (danh sách trạng thái), "cutoff" (chưa thấy trong giới hạn này, tăng limit có thể thấy),
-#     "failure" (đã thử hết, chắc chắn không có lời giải);
-#   - không có frontier hay explored: "ngăn xếp" chính là ngăn xếp lời gọi đệ quy (call stack) của Python.
-
-
 class Node:
     def __init__(self, state, parent=None, action=None):
-        self.state = state              # trạng thái mà nút này đại diện
-        self.parent = parent            # nút cha (None nếu là nút gốc)
-        self.action = action            # hành động đã làm để đi từ cha tới nút này
+        self.state = state
+        self.parent = parent
+        self.action = action
 
 
 class Problem:
     def __init__(self, initial_state, goal_condition, actions, result):
-        self.initial_state = initial_state      # trạng thái ban đầu
-        self.goal_condition = goal_condition    # trạng thái đích
-        self.actions = actions                  # actions(state)            -> danh sách hành động làm được
-        self.result = result                    # result(state, action)     -> trạng thái mới sau hành động
+        self.initial_state = initial_state
+        self.goal_condition = goal_condition
+        self.actions = actions
+        self.result = result
 
 
 def is_goal(problem, state):
@@ -74,13 +38,11 @@ def is_goal(problem, state):
 
 
 def child_node(problem, parent, action):
-    """Sinh nút con: áp dụng hành động lên trạng thái của nút cha."""
     new_state = problem.result(parent.state, action)
     return Node(state=new_state, parent=parent, action=action)
 
 
 def solution(node):
-    """Lần ngược từ nút đích về nút gốc, trả về danh sách trạng thái từ đầu tới đích."""
     path = []
     while node is not None:
         path.append(node.state)
@@ -89,7 +51,6 @@ def solution(node):
     return path
 
 
-# Hai hàm dưới đây chính là hai hàm giao diện chạy và hiển thị từng dòng: sửa ở đây thì giao diện đổi theo.
 def recursive_dls(problem, node, limit):
     if is_goal(problem, node.state):
         return solution(node)
@@ -113,27 +74,15 @@ def DLS(problem, limit):
     return recursive_dls(problem, node, limit)
 
 
-
-# ------------------------------------------------------------------------------------------------------
-# 1.2  BÀI TOÁN ROBOT HÚT BỤI
-# ------------------------------------------------------------------------------------------------------
-# Robot hút bụi trong ngôi nhà 2 đến 6 phòng xếp thành hàng A, B, C... Trạng thái: phần tử đầu là phòng robot đang đứng,
-# sau đó là tình trạng từng phòng. 'D' = bẩn (dirty), 'C' = sạch (clean).
-#     ("A", "D", "D")          2 phòng: robot ở A, phòng A bẩn, phòng B bẩn
-#     ("B", "C", "D", "D")     3 phòng: robot ở B, A sạch, B bẩn, C bẩn
-# Hành động: Suck (hút bụi), Left / Right (sang phòng bên cạnh). DLS không dùng chi phí, chỉ đếm độ sâu (số bước).
-
 INITIAL_STATE = ("A", "D", "D")
 GOAL_STATE = ("B", "C", "C")
 
-# Các bài mẫu hiện trên giao diện: (nhãn, trạng thái đầu, trạng thái đích, giới hạn độ sâu mở sẵn).
-# Bài đầu giống bài trong notebook: giới hạn 2 bị cutoff, giới hạn 3 tìm được lời giải (bấm nút − / + cạnh chữ "Giới hạn").
 PRESETS = [
     ("2 phòng", INITIAL_STATE, GOAL_STATE, 3),
     ("3 phòng", ("A", "D", "C", "D"), ("C", "C", "C", "C"), 4),
     ("4 phòng", ("B", "C", "D", "D", "C"), ("C", "C", "C", "C", "C"), 3),
 ]
-DEFAULT_PRESET = 0      # bài mẫu được mở sẵn khi vào app (đếm từ 0)
+DEFAULT_PRESET = 0
 MIN_ROOMS, MAX_ROOMS = 2, 6
 
 
@@ -142,27 +91,22 @@ def letter(i):
 
 
 def room_index(state):
-    """Phòng robot đang đứng, dạng số: 'A' -> 0, 'B' -> 1, ..."""
     return ord(state[0]) - ord("A")
 
 
 def make_state(pos, dirt):
-    """pos: số thứ tự phòng robot đứng; dirt: danh sách True/False (phòng có bẩn không)."""
     return (letter(pos),) + tuple("D" if d else "C" for d in dirt)
 
 
 def make_goal(n, pos):
-    """Đích: robot dừng ở phòng pos, cả n phòng đều sạch."""
     return (letter(pos),) + ("C",) * n
 
 
 def chi_so_phong(vi_tri):
-    """Phòng 'A' nằm ở ô 1 của trạng thái, 'B' ở ô 2, 'C' ở ô 3, ..."""
     return ord(vi_tri) - ord("A") + 1
 
 
 def ten_phong(k):
-    """Ngược lại với chi_so_phong: ô 1 -> 'A', ô 2 -> 'B', ..."""
     return chr(ord("A") + k - 1)
 
 
@@ -177,10 +121,10 @@ def result_vacuum(state, action):
     if action == "Suck":
         new_state[k] = "C"
     elif action == "Left":
-        if k > 1:                       # phòng ngoài cùng bên trái thì đứng yên
+        if k > 1:
             new_state[0] = ten_phong(k - 1)
     elif action == "Right":
-        if k < so_phong:                # phòng ngoài cùng bên phải thì đứng yên
+        if k < so_phong:
             new_state[0] = ten_phong(k + 1)
     return tuple(new_state)
 
@@ -189,21 +133,16 @@ def make_problem(initial_state=INITIAL_STATE, goal_state=GOAL_STATE):
     return Problem(tuple(initial_state), tuple(goal_state), actions_vacuum, result_vacuum)
 
 
-# ---------- tiện ích cho giao diện (không thuộc thuật toán) ----------
-
 def solvable(initial_state, goal_state):
     return len(initial_state) == len(goal_state)
 
 
 def random_goal():
-    """Đích ngẫu nhiên: 2 đến 4 phòng (DLS không loại trạng thái lặp nên nhiều phòng quá thì cây tìm kiếm quá lớn),
-    tất cả sạch, robot dừng ở một phòng bất kỳ."""
     n = random.randint(2, 4)
     return (ten_phong(random.randint(1, n)),) + ("C",) * n
 
 
 def scramble(goal_state):
-    """Trạng thái đầu ngẫu nhiên cùng số phòng với đích: mỗi phòng bẩn với xác suất 60%."""
     n = len(goal_state) - 1
     dirt = [random.random() < 0.6 for _ in range(n)]
     if not any(dirt):
@@ -219,32 +158,19 @@ MO_TA = {
 
 
 def describe_action(action):
-    """Câu mô tả ngắn hành động, dùng trong lời thuyết minh dòng child_node."""
     return MO_TA[action]
 
 
 def random_start(current_goal=None):
-    """Bài ngẫu nhiên: đổi cả số phòng, đích và trạng thái đầu (tham số current_goal không dùng tới)."""
     goal = random_goal()
     return scramble(goal), goal
 
 
-# ------------------------------------------------------------------------------------------------------
-# 1.3  GHI LẠI TỪNG DÒNG CỦA DLS (cầu nối giữa thuật toán và giao diện)
-# ------------------------------------------------------------------------------------------------------
-# Giao diện cần biết: dòng nào đang chạy, đang ở lần gọi đệ quy nào (ngăn xếp lời gọi), nút nào đang xét, nút con là gì...
-# Cách làm: chạy ĐÚNG hai hàm DLS / recursive_dls ở mục 1.1 dưới sys.settrace. Mỗi lần recursive_dls được gọi là một "khung"
-# (frame) mới của Python: Recorder theo dõi từng khung riêng, ghi lại ngăn xếp lời gọi, và sau mỗi dòng nhìn các biến
-# (node, limit, child, result, cutoff_occurred) rồi ghi một "sự kiện". Giao diện chỉ việc phát lại danh sách sự kiện này,
-# nên hàm DLS không bị chen thêm dòng nào của giao diện, và dòng sáng trên màn hình chính là dòng code thật đang chạy.
-
 DLS_INFO = dict(name="DLS", full="Depth-Limited Search", l1="Giới hạn độ sâu", l2="đệ quy",
-                limit=900,          # số nút tối đa được sinh trước khi coi bài là quá lớn để trình chiếu
-                max_depth=8,        # giới hạn độ sâu lớn nhất được chọn trên giao diện
-                gates=("is_goal(node.state) ?", "limit == 0 ?"))      # nhãn hai đèn kiểm tra trên màn hình
+                limit=900,
+                max_depth=8,
+                gates=("is_goal(node.state) ?", "limit == 0 ?"))
 
-# Mỗi dòng code được nhận ra bằng nội dung của nó (không dựa vào số dòng), nên chèn thêm dòng vẫn chạy được.
-# Dòng 'return "cutoff"' xuất hiện hai lần: lần đầu (sau "if limit == 0") đổi thành "return_limit" trong code_roles().
 DLS_LINE_ROLES = [
     ("goal_test", r"^if is_goal\(problem, node\.state\):$"),
     ("return_solution", r"^return solution\(node\)$"),
@@ -274,7 +200,6 @@ def role_of(line):
 
 
 def code_roles(code):
-    """Vai trò của từng dòng. 'return "cutoff"' nằm TRƯỚC dòng "if cutoff_occurred:" là lần cắt vì hết giới hạn."""
     roles, seen_flag = [], False
     for ln in code:
         r = role_of(ln)
@@ -289,12 +214,11 @@ def code_roles(code):
 _rec_lines, REC_FIRST_LINE = inspect.getsourcelines(recursive_dls)
 _dls_lines, DLS_FIRST_LINE = inspect.getsourcelines(DLS)
 REC_CODE = [ln.rstrip("\n") for ln in _rec_lines]
-DLS_OFFSET = len(REC_CODE) + 1                                     # hàm DLS hiển thị ngay dưới, cách một dòng trống
-DLS_CODE = REC_CODE + [""] + [ln.rstrip("\n") for ln in _dls_lines]  # mã nguồn thật của hai hàm, để hiển thị
+DLS_OFFSET = len(REC_CODE) + 1
+DLS_CODE = REC_CODE + [""] + [ln.rstrip("\n") for ln in _dls_lines]
 DLS_ROLES = code_roles(DLS_CODE)
-DLS_NODE_LINE = DLS_ROLES.index("goal_test")                       # dòng is_goal: nút "Node kế" nhảy tới đó
+DLS_NODE_LINE = DLS_ROLES.index("goal_test")
 
-# Thời gian (giây, ở tốc độ x1) mỗi loại dòng được giữ trên màn hình.
 DURATION = {"make_root": 0.9, "start_call": 0.9, "start_end": 2.2, "goal_test": 0.6, "return_solution": 1.2,
             "limit_test": 0.6, "return_limit": 1.0, "flag_false": 0.4, "for_action": 0.5, "make_child": 0.9,
             "recurse_call": 0.8, "recurse_end": 0.9, "is_cutoff": 0.5, "flag_true": 0.5, "is_found": 0.5,
@@ -306,11 +230,10 @@ def duration(role, c):
         return 1.0
     if role == "limit_test" and c["limit"] == 0:
         return 0.9
-    return DURATION.get(role, 0.6)          # dòng code lạ (vd. thêm print để thử): vẫn hiện 0.6 giây
+    return DURATION.get(role, 0.6)
 
 
 def describe_result(r):
-    """Kết quả một lần gọi recursive_dls, viết thành chữ."""
     if isinstance(r, list):
         return f"LỜI GIẢI {len(r) - 1} bước"
     return f'"{r}"'
@@ -321,7 +244,6 @@ def actions_text(acts):
 
 
 def caption(role, c):
-    """Câu giải thích hiện dưới khung code. c: thông tin lúc dòng vừa chạy xong."""
     lim, d = c["limit"], c["depth"]
     if role == "make_root":
         return "node = Node(initial_state): tạo nút gốc từ trạng thái đầu."
@@ -383,16 +305,6 @@ def caption(role, c):
 
 
 class Recorder:
-    """Ghi lại một lần chạy DLS(problem, limit).
-
-    events    danh sách sự kiện, mỗi sự kiện ứng với một dòng code vừa chạy (dòng gọi đệ quy có hai sự kiện: lúc gọi, lúc trả về)
-    nodes     bảng các nút đã sinh: state, parent (chỉ số nút cha), action, depth, limit (limit còn lại của lời gọi cho nút đó),
-              ret (nút đó trả về gì: "goal" / "limit" / "cutoff" / "failure"), ret_at (từ sự kiện số mấy thì đã trả về)
-    cutoffs   các nút bị cắt vì hết giới hạn, theo thứ tự (mỗi sự kiện chỉ ghi số lượng nc, giao diện lấy cutoffs[:nc])
-    path      chỉ số các nút trên đường đi lời giải (từ gốc tới đích)
-    solution  danh sách hành động của lời giải
-    result    kết quả cuối cùng của DLS: danh sách trạng thái, "cutoff" hoặc "failure"
-    """
     KIND = {"start_end": "done"}
 
     def __init__(self, problem, limit):
@@ -400,20 +312,19 @@ class Recorder:
         self.init, self.goal = problem.initial_state, problem.goal_condition
         self.nodes, self.events, self.cutoffs = [], [], []
         self.solution, self.path, self.result = [], (), None
-        self._eid, self._keep = {}, []                      # id(Node) -> chỉ số trong bảng nút
+        self._eid, self._keep = {}, []
         self.root_eid = None
-        self.visited = 0                                    # số lần gọi recursive_dls (số nút đã thăm)
-        self.stack = []                                     # ngăn xếp lời gọi: mỗi lời gọi một dict(eid, limit, view)
-        self.root_view = self.new_view()                    # phần hình khi đang ở trong hàm DLS (chưa vào đệ quy)
+        self.visited = 0
+        self.stack = []
+        self.root_view = self.new_view()
         self.ckey = 0
         self._run()
 
-    # ---------- trạng thái phụ cho phần hình (mỗi lời gọi đệ quy giữ một bộ riêng) ----------
     @staticmethod
     def new_view():
         return dict(act=None, child=None, child_eid=None,
-                    gate=[None, None],                      # [is_goal?, limit == 0?]  (hai đèn trên màn hình)
-                    verdict=None)                           # goal / limit / call / cutoff / failure / found
+                    gate=[None, None],
+                    verdict=None)
 
     @property
     def view(self):
@@ -454,10 +365,9 @@ class Recorder:
             node_eid=node_eid, node_state=self.init if node_eid is None else self.nodes[node_eid]["state"],
             node_depth=depth, limit=lim, path=self.path))
 
-    # ---------- chạy DLS dưới sys.settrace ----------
     def _run(self):
         rec_code, dls_code = recursive_dls.__code__, DLS.__code__
-        pending = {}                    # mỗi khung (mỗi lần gọi hàm): dòng vừa bắt đầu chạy [chỉ số dòng, vai trò]
+        pending = {}
 
         def index_of(frame):
             if frame.f_code is rec_code:
@@ -469,7 +379,7 @@ class Recorder:
             if event == "line":
                 idx = index_of(frame)
                 role = DLS_ROLES[idx]
-                if key in pending:                          # dòng trước đó của khung này vừa chạy xong
+                if key in pending:
                     self._finish(*pending[key], role, frame.f_locals, None)
                 pending[key] = (idx, role)
                 self._start(idx, role, frame.f_locals)
@@ -494,12 +404,10 @@ class Recorder:
             sys.settrace(old)
 
     def _enter(self, L):
-        """Một lời gọi recursive_dls mới bắt đầu: đẩy nút của nó lên ngăn xếp."""
         self.stack.append(dict(eid=self._eid[id(L["node"])], limit=L["limit"], view=self.new_view()))
         self.visited += 1
 
     def _leave(self, ret):
-        """Lời gọi recursive_dls trên cùng kết thúc với kết quả `ret`: lấy ra khỏi ngăn xếp, ghi kết quả vào bảng nút."""
         top = self.stack.pop()
         nd = self.nodes[top["eid"]]
         if isinstance(ret, list):
@@ -511,7 +419,6 @@ class Recorder:
         nd["ret_at"] = len(self.events)
 
     def _start(self, idx, role, L):
-        """Dòng `idx` vừa BẮT ĐẦU chạy. Chỉ hai dòng gọi đệ quy cần một sự kiện ngay lúc này (trước khi vào lời gọi con)."""
         if role == "recurse":
             self.view["verdict"] = "call"
             self.emit(idx, "recurse_call", {})
@@ -519,7 +426,6 @@ class Recorder:
             self.emit(idx, "start_call", {})
 
     def _finish(self, idx, role, next_role, L, ret):
-        """Dòng `idx` vừa chạy xong; L là các biến của khung đó; ret là giá trị trả về nếu khung vừa kết thúc."""
         v = self.view
         if role == "make_root":
             self.root_eid = self.add_node(L["node"], self.limit)
@@ -543,7 +449,7 @@ class Recorder:
             self.cutoffs.append(self.stack[-1]["eid"])
             self.emit(idx, role, {})
         elif role == "for_action":
-            if next_role != "make_child":                   # hết hành động: thoát vòng for
+            if next_role != "make_child":
                 return
             v.update(act=L["action"], child=None, child_eid=None, verdict=None)
             self.emit(idx, role, {})
@@ -562,7 +468,7 @@ class Recorder:
         elif role == "check_flag":
             self.emit(idx, role, {"flag": L["cutoff_occurred"]})
         else:
-            self.emit(idx, role, {})                        # return_solution, flag_false, flag_true, return_*, dòng lạ
+            self.emit(idx, role, {})
 
 
 class _TooBig(Exception):
@@ -570,9 +476,6 @@ class _TooBig(Exception):
 
 
 def quick(problem, limit, cap=DLS_INFO["limit"]):
-    """Chạy chính hàm DLS nhưng không ghi từng dòng. Trả về (kết quả, số bước, số nút đã sinh):
-    kết quả là "found" / "cutoff" / "failure", số bước là None nếu không tìm thấy lời giải.
-    Trả về None nếu phải sinh quá `cap` nút (đếm số lần DLS gọi problem.result(...), cộng thêm nút gốc)."""
     made = 0
 
     def counting_result(state, action):
@@ -593,8 +496,6 @@ def quick(problem, limit, cap=DLS_INFO["limit"]):
 
 
 def shallowest(problem, max_depth=DLS_INFO["max_depth"]):
-    """Giới hạn nhỏ nhất để DLS tìm thấy lời giải: thử limit = 0, 1, 2, ... (giống tìm kiếm sâu dần IDS).
-    Trả về (giới hạn, số bước, số nút đã sinh); None nếu không có lời giải, quá max_depth hoặc phải sinh quá nhiều nút."""
     for limit in range(max_depth + 1):
         r = quick(problem, limit)
         if r is None or r[0] == "failure":
@@ -605,22 +506,14 @@ def shallowest(problem, max_depth=DLS_INFO["max_depth"]):
 
 
 def random_initial(current_goal=None, tries=150):
-    """Bài ngẫu nhiên: xáo trạng thái đầu tới khi DLS giải được với giới hạn vừa đủ nhỏ.
-    Trả về (trạng thái đầu, đích, giới hạn nhỏ nhất tìm được lời giải)."""
     for _ in range(tries):
         init, goal = random_start(current_goal)
         best = shallowest(make_problem(init, goal))
-        if best is not None and best[0] >= 1 and best[2] <= DLS_INFO["limit"] // 3:     # bài vừa sức theo dõi
+        if best is not None and best[0] >= 1 and best[2] <= DLS_INFO["limit"] // 3:
             return init, goal, best[0]
     _, init, goal, limit = PRESETS[0]
     return init, goal, limit
 
-
-# ------------------------------------------------------------------------------------------------------
-# 1.4  PHÁT LẠI VÀ PHIÊN LÀM VIỆC
-# ------------------------------------------------------------------------------------------------------
-# Player quản lý "đang xem sự kiện số mấy" như một trình phát video. SolutionReplay đi lần lượt qua các trạng thái của lời giải.
-# DLSSession gom mọi thứ không thuộc về việc vẽ: bài đang chạy, giới hạn độ sâu, bản ghi DLS, con trỏ phát lại, kiểm tra bài tự đặt.
 
 SPEEDS = [0.25, 0.5, 1, 2, 4, 8, 16]
 
@@ -628,14 +521,13 @@ SPEEDS = [0.25, 0.5, 1, 2, 4, 8, 16]
 class Player:
     def __init__(self, events, node_line):
         self.events = events
-        self.node_line = node_line      # dòng code "kiểm tra đích của nút vừa vào" (nút "Node kế" nhảy tới đó)
-        self.i = 0                      # đang ở sự kiện số mấy
-        self.t = 0.0                    # đã ở sự kiện này bao nhiêu giây
+        self.node_line = node_line
+        self.i = 0
+        self.t = 0.0
         self.playing = False
-        self.one = False                # đang chạy đúng một sự kiện (nút "Tiếp" / "Node kế")
+        self.one = False
         self.speed_i = 2
 
-    # ---------- thông tin hiện tại ----------
     @property
     def last(self):
         return len(self.events) - 1
@@ -646,7 +538,6 @@ class Player:
 
     @property
     def progress(self):
-        """0..1: đã đi được bao nhiêu phần của sự kiện hiện tại (để vẽ hiệu ứng)."""
         dur = self.current["dur"]
         return min(1.0, self.t / dur) if dur else 1.0
 
@@ -654,7 +545,6 @@ class Player:
     def speed(self):
         return SPEEDS[self.speed_i]
 
-    # ---------- các nút điều khiển ----------
     def seek(self, i):
         self.i = max(0, min(self.last, i))
         self.t = 0.0
@@ -676,7 +566,6 @@ class Player:
         self.seek(self.i - 1)
 
     def next_node(self):
-        """Nhảy tới lần vào nút kế tiếp (dòng is_goal ở đầu recursive_dls)."""
         self.playing = False
         j = self.i + 1
         while j < self.last and self.events[j]["line"] != self.node_line:
@@ -693,7 +582,6 @@ class Player:
     def faster(self):
         self.speed_i = min(len(SPEEDS) - 1, self.speed_i + 1)
 
-    # ---------- chạy theo thời gian ----------
     def advance(self, dt):
         if not (self.playing or self.one):
             return
@@ -712,21 +600,18 @@ class Player:
 
 
 class SolutionReplay:
-    """Đi qua từng trạng thái của lời giải (từ trạng thái đầu tới đích), mỗi trạng thái giữ `step` giây."""
-
     def __init__(self, states, actions, step, max_speed, hold):
-        self.states = states            # các trạng thái trên đường đi, đầu tiên là trạng thái đầu
-        self.actions = actions          # actions[k - 1] là hành động để tới trạng thái k
+        self.states = states
+        self.actions = actions
         self.step = step
-        self.max_speed = max_speed      # trần tốc độ (để không chạy quá nhanh khi bấm "+")
-        self.hold = hold                # đứng yên ở đích thêm bao lâu rồi tự kết thúc
+        self.max_speed = max_speed
+        self.hold = hold
         self.t = 0.0
         self.k = 0
         self.finished = False
 
     @property
     def n(self):
-        """Số bước của lời giải."""
         return len(self.states) - 1
 
     @property
@@ -735,7 +620,6 @@ class SolutionReplay:
 
     @property
     def action(self):
-        """Hành động vừa làm để tới trạng thái hiện tại (None nếu đang ở trạng thái đầu)."""
         return self.actions[self.k - 1] if self.k >= 1 else None
 
     def advance(self, dt, speed):
@@ -746,33 +630,29 @@ class SolutionReplay:
 
 
 class Check:
-    """Kết quả kiểm tra một bài: ok (được dùng không), level ("ok" / "warn" / "error"), msg (câu báo cho người dùng)."""
-
     def __init__(self, ok, level, msg):
         self.ok, self.level, self.msg = ok, level, msg
 
 
 class DLSSession:
     UNSOLVABLE_MSG = "Bài này không có lời giải."
-    REPLAY_STEP = 0.8               # mỗi trạng thái của lời giải hiện bao nhiêu giây
+    REPLAY_STEP = 0.8
     REPLAY_MAX_SPEED = 8.0
-    REPLAY_HOLD = 1.6               # đứng ở đích thêm bao lâu rồi tự tắt
+    REPLAY_HOLD = 1.6
 
     def __init__(self):
-        self.info = DLS_INFO                        # tên, giới hạn số nút, nhãn hai đèn kiểm tra
-        self.code = DLS_CODE                        # mã nguồn thật của hai hàm recursive_dls và DLS để hiển thị
-        self.node_line = DLS_NODE_LINE              # dòng is_goal ở đầu recursive_dls
-        self.presets = PRESETS                      # [(nhãn, trạng thái đầu, trạng thái đích, giới hạn), ...]
-        self.preset = -1                            # đang dùng bài mẫu số mấy (-1: bài ngẫu nhiên / tự đặt)
-        self.notice = None                          # câu cần báo cho người dùng (giao diện lấy ra bằng pop_notice)
+        self.info = DLS_INFO
+        self.code = DLS_CODE
+        self.node_line = DLS_NODE_LINE
+        self.presets = PRESETS
+        self.preset = -1
+        self.notice = None
         self.player = None
         self.replay = None
-        self.limit = 0                              # giới hạn độ sâu đang dùng
+        self.limit = 0
         self.load_preset(min(DEFAULT_PRESET, len(self.presets) - 1))
 
-    # ---------- nạp bài ----------
     def load(self, init, goal, limit):
-        """Nạp một bài mới: tạo Problem, chạy DLS(problem, limit) và ghi lại từng dòng."""
         speed_i = self.player.speed_i if self.player else 2
         self.problem = make_problem(init, goal)
         self.init, self.goal = self.problem.initial_state, self.problem.goal_condition
@@ -783,7 +663,6 @@ class DLSSession:
         self.replay = None
 
     def fit_limit(self, limit):
-        """Giới hạn được dùng thật: không vượt max_depth; nếu cây tìm kiếm quá lớn để trình chiếu thì hạ dần."""
         wanted = limit = max(0, min(self.info["max_depth"], limit))
         while limit > 0 and quick(self.problem, limit) is None:
             limit -= 1
@@ -793,7 +672,6 @@ class DLSSession:
         return limit
 
     def change_limit(self, delta):
-        """Nút − / + cạnh chữ "Giới hạn": chạy lại cùng bài với giới hạn mới. Trả về True nếu đã đổi."""
         new = self.limit + delta
         if not 0 <= new <= self.info["max_depth"]:
             self.notice = f"Giới hạn độ sâu chỉ chọn từ 0 đến {self.info['max_depth']}."
@@ -816,21 +694,17 @@ class DLSSession:
         self.load(init, goal, limit)
 
     def load_custom(self, init, goal):
-        """Nạp bài do người dùng tự đặt, với giới hạn nhỏ nhất đủ để tìm thấy lời giải."""
         best = shallowest(make_problem(init, goal))
         self.preset = -1
         if best is None:
             self.notice = f"Không tìm thấy lời giải với giới hạn ≤ {self.info['max_depth']}: DLS sẽ trả về cutoff."
         self.load(init, goal, best[0] if best else self.limit)
 
-    # ---------- thông tin hiện tại ----------
     @property
     def ev(self):
         return self.player.current
 
     def node_status(self, eid):
-        """Một nút trong bảng đang ở trạng thái nào: "path" (trên đường lời giải), "current" (lời gọi đang chạy),
-        "stack" (đang chờ trên ngăn xếp lời gọi), "limit" (bị cắt vì hết giới hạn), "done" (lời gọi đã kết thúc) hay "other"."""
         ev = self.ev
         if ev["path"] and eid in ev["path"]:
             return "path"
@@ -847,7 +721,6 @@ class DLSSession:
         notice, self.notice = self.notice, None
         return notice
 
-    # ---------- chạy theo thời gian ----------
     def update(self, dt):
         self.player.advance(dt)
         if self.replay:
@@ -855,7 +728,6 @@ class DLSSession:
             if self.replay.finished:
                 self.replay = None
 
-    # ---------- chạy lời giải ----------
     def toggle_replay(self):
         if self.replay:
             self.replay = None
@@ -871,7 +743,6 @@ class DLSSession:
     def stop_replay(self):
         self.replay = None
 
-    # ---------- kiểm tra một bài tự đặt ----------
     def check(self, init, goal):
         if not solvable(init, goal):
             return Check(False, "error", self.UNSOLVABLE_MSG)
@@ -886,7 +757,6 @@ class DLSSession:
 
 
 def in_ket_qua(result, limit, print_state):
-    """In kết quả một lần chạy DLS (giống notebook): "cutoff", "failure" hoặc từng bước của lời giải."""
     print("===== Giới hạn độ sâu =", limit, "=====")
     if result == "cutoff":
         print("Cutoff: chưa tìm thấy lời giải trong giới hạn độ sâu này")
@@ -901,7 +771,6 @@ def in_ket_qua(result, limit, print_state):
 
 
 def console_demo():
-    """Chạy DLS không cần giao diện: bài mẫu đầu tiên với giới hạn nhỏ hơn 1 (bị cutoff) rồi giới hạn đủ (có lời giải)."""
     _, init, goal, limit = PRESETS[0]
     problem = make_problem(init, goal)
     for lim in [limit - 1, limit]:
@@ -922,18 +791,18 @@ class VacuumSession(DLSSession):
 class VacuumEditor:
     def __init__(self, session):
         self.n = session.rooms
-        self.pos = room_index(session.init)             # robot bắt đầu ở phòng nào
+        self.pos = room_index(session.init)
         self.dirt = [v == "D" for v in session.init[1:]]
-        self.goal_pos = room_index(session.goal)        # đích: robot phải dừng ở phòng nào
+        self.goal_pos = room_index(session.goal)
 
     def change_rooms(self, delta):
         old = self.n
         n = max(MIN_ROOMS, min(MAX_ROOMS, old + delta))
         if n == old:
             return
-        self.dirt = self.dirt[:n] + [True] * max(0, n - len(self.dirt))     # phòng thêm vào thì cho bẩn
+        self.dirt = self.dirt[:n] + [True] * max(0, n - len(self.dirt))
         self.pos = min(self.pos, n - 1)
-        self.goal_pos = min(self.goal_pos, n - 1) if self.goal_pos < old - 1 else n - 1   # đích ở phòng cuối thì bám theo
+        self.goal_pos = min(self.goal_pos, n - 1) if self.goal_pos < old - 1 else n - 1
         self.n = n
 
     def set_start(self, i):
@@ -955,22 +824,15 @@ class VacuumEditor:
 
 
 def print_state(state):
-    """In trạng thái trên một dòng, vd [A, D, D] (dùng cho --console)."""
     print("[" + ", ".join(state) + "]")
     print()
 
 
-# ======================================================================================================
-# Ranh giới: mọi thứ phía trên KHÔNG dùng pygame. `python <tệp> --console` dừng ngay tại đây.
-# ======================================================================================================
 if __name__ == "__main__" and "--console" in sys.argv:
     console_demo()
     raise SystemExit(0)
 
 
-# ======================================================================================================
-# PHẦN 2  GIAO DIỆN (pygame): chỉ vẽ và nhận phím / chuột. Mọi việc "làm gì" gọi sang PHẦN 1.
-# ======================================================================================================
 try:
     import pygame
 except ImportError:
@@ -978,9 +840,6 @@ except ImportError:
           "(nếu báo không có pip: python -m pip install pygame), rồi chạy lại.")
 
 
-# ------------------------------------------------------------------------------------------------------
-# 2.1  BẢNG MÀU
-# ------------------------------------------------------------------------------------------------------
 BG = (13, 17, 27)
 PANEL = (20, 26, 40)
 PANEL_L = (34, 43, 64)
@@ -993,23 +852,19 @@ RED = (255, 98, 112)
 GREEN = (104, 224, 150)
 GOLD = (255, 214, 90)
 
-ACCENT = (240, 140, 230)        # màu chủ đạo của DLS (hồng tím)
-INK_ON_ACCENT = (10, 22, 30)    # màu chữ đặt trên nền ACCENT
-DIM_BORDER = (70, 82, 112)      # viền của thẻ không nổi bật
+ACCENT = (240, 140, 230)
+INK_ON_ACCENT = (10, 22, 30)
+DIM_BORDER = (70, 82, 112)
 LAMP_OFF = (84, 96, 120)
 
-LEVEL_COLOR = {"ok": GREEN, "warn": ORANGE, "error": RED}      # mức của một lời kiểm tra -> màu
+LEVEL_COLOR = {"ok": GREEN, "warn": ORANGE, "error": RED}
 
 
-# ------------------------------------------------------------------------------------------------------
-# 2.2  BỘ VẼ NHỎ (chữ, khung, nút, tô màu mã nguồn)
-# ------------------------------------------------------------------------------------------------------
-SC = 1.0                # tỉ lệ cửa sổ hiện tại so với hệ thiết kế
+SC = 1.0
 _CACHES = []
 
 
 def enable_dpi_awareness():
-    """Windows: tắt co giãn tự động của hệ điều hành để chữ không bị mờ."""
     try:
         ctypes.windll.shcore.SetProcessDpiAwareness(2)
     except Exception:
@@ -1020,7 +875,6 @@ def enable_dpi_awareness():
 
 
 def register_cache(cache):
-    """Đăng ký một dict lưu hình đã vẽ sẵn; kit sẽ xóa nó mỗi khi đổi tỉ lệ cửa sổ."""
     _CACHES.append(cache)
     return cache
 
@@ -1032,10 +886,7 @@ def set_scale(value):
         cache.clear()
 
 
-# ---------- toán màu và chuyển động mượt ----------
-
 def sm(v, target, k, dt):
-    """Đưa v tới gần target một cách mượt (k càng lớn càng nhanh)."""
     return v + (target - v) * (1 - math.exp(-k * dt))
 
 
@@ -1046,8 +897,6 @@ def mix(a, b, t):
 def shade(c, k):
     return tuple(max(0, min(255, int(v * k))) for v in c)
 
-
-# ---------- vẽ hình ----------
 
 def _p(a):
     return (a[0] * SC, a[1] * SC)
@@ -1063,7 +912,6 @@ def _w(w):
 
 
 def px_rect(rect):
-    """Rect trong hệ thiết kế -> Rect theo pixel thật của canvas."""
     return _r(rect)
 
 
@@ -1091,7 +939,6 @@ G = _Draw()
 
 
 def alpha_poly(dst, pts, rgba):
-    """Đa giác nửa trong suốt."""
     pp = [_p(q) for q in pts]
     xs, ys = [q[0] for q in pp], [q[1] for q in pp]
     x0, y0 = int(min(xs)) - 2, int(min(ys)) - 2
@@ -1105,8 +952,6 @@ def setclip(dst, rect):
     dst.set_clip(_r(rect))
 
 
-# ---------- chữ ----------
-
 _FONTS = {}
 
 
@@ -1116,7 +961,6 @@ def font(name, size, bold=False):
 
 
 def pfont(name, px, bold=False):
-    """Phông theo cỡ pixel thật (không nhân với SC)."""
     key = (name, px, bold)
     if key not in _FONTS:
         _FONTS[key] = pygame.font.SysFont(name, px, bold=bold)
@@ -1124,7 +968,6 @@ def pfont(name, px, bold=False):
 
 
 def tw(f, s):
-    """Chiều rộng của chuỗi s, tính theo hệ thiết kế."""
     return f.size(s)[0] / SC
 
 
@@ -1148,8 +991,6 @@ def wrap(s, f, width):
     return lines
 
 
-# ---------- khung và nút ----------
-
 def panel(dst, rect, title=None, accent=CYAN):
     G.rect(dst, PANEL, rect, border_radius=14)
     G.rect(dst, PANEL_L, rect, 1, border_radius=14)
@@ -1171,8 +1012,6 @@ class Button:
         dst.blit(t, t.get_rect(center=(round(self.rect.centerx * SC), round(self.rect.centery * SC))))
 
 
-# ---------- khung mã nguồn: tô màu từ khóa ----------
-
 _TOKEN = re.compile(r"(?P<kw>\b(?:def|if|for|while|not|in|return|and|elif|is)\b)|(?P<fn>\b[A-Za-z_]\w*(?=\())|"
                     r"(?P<lit>\b(?:False|True|None)\b)|(?P<str>\"[^\"]*\")")
 _TOKEN_COLOR = {"kw": (255, 130, 170), "fn": (110, 200, 255), "lit": (255, 190, 110), "str": (160, 230, 150)}
@@ -1180,13 +1019,11 @@ _PLAIN = (214, 222, 240)
 
 
 def _halve_indent(line):
-    """Dòng code hiển thị thụt lề bằng một nửa cho gọn."""
     lead = len(line) - len(line.lstrip())
     return " " * (lead // 2) + line.lstrip()
 
 
 def render_code_lines(code, avail_w, size):
-    """Vẽ sẵn từng dòng code thành hai hình: sáng (dòng đang chạy) và tối. Chữ tự thu nhỏ nếu dòng dài nhất không vừa."""
     shown = [_halve_indent(ln) for ln in code]
     while size > 10 and max(tw(font("consolas", size), ln) for ln in shown) > avail_w:
         size -= 1
@@ -1212,49 +1049,29 @@ def render_code_lines(code, avail_w, size):
     return out
 
 
-# ------------------------------------------------------------------------------------------------------
-# 2.3  KHUNG MÀN HÌNH CHUNG
-# ------------------------------------------------------------------------------------------------------
-# DLSScreen vẽ phần khung giống nhau của mọi bài toán:
-#   đầu trang         tên thuật toán + giới hạn đang dùng, các ô số liệu (Đã thăm, Cutoff, Độ sâu, Nút sinh ra), đích
-#   khung mã nguồn    mã nguồn thật của recursive_dls và DLS, dòng đang chạy sáng lên, lời giải thích bên dưới
-#   bảng node         mỗi nút một thẻ, xếp theo độ sâu, góc thẻ ghi limit còn lại của lời gọi cho nút đó
-#   CALL STACK        ngăn xếp lời gọi đệ quy: nút gốc ở đáy (trái), lời gọi đang chạy ở đỉnh (phải)
-#   CUTOFF            các nút bị cắt vì hết giới hạn (limit == 0)
-#   thanh điều khiển  Phát / Tiếp / Lùi / Giới hạn − + / bài mẫu / Tự đặt / Ngẫu nhiên / Chạy lời giải
-# Mọi việc "làm gì" nằm ở self.session (DLSSession, phần 1.4). Lớp này chỉ gọi session rồi vẽ kết quả.
-# Lớp con (mục 2.5) bổ sung phần vẽ riêng của bài toán qua các hàm "HOOK".
-
-# ----- màu và chữ theo "phán quyết" của lời gọi đang chạy -----
 VERDICT_COLOR = {None: CYAN, "goal": GOLD, "limit": RED, "call": CYAN, "cutoff": ORANGE, "failure": MUTED, "found": GOLD}
 VERDICT_TEXT = {"goal": "ĐÍCH!", "limit": "Hết giới hạn → cutoff", "call": "Gọi đệ quy xuống nút con",
                 "cutoff": "Nhánh con: cutoff", "failure": "Nhánh con: failure", "found": "Có lời giải → trả lên"}
-GATE_ON = (GOLD, RED)           # màu đèn khi điều kiện ĐÚNG: is_goal (vàng), limit == 0 (đỏ); SAI thì xanh lá
+GATE_ON = (GOLD, RED)
 
-# ----- kiểu thẻ trong bảng node theo trạng thái của nút (xem DLSSession.node_status): (màu viền, độ dày, độ đậm) -----
 NODE_STYLE = {"path": (GOLD, 3, 1.0), "current": (ORANGE, 3, 1.0), "stack": (BLUE, 2, 1.0), "limit": (RED, 2, 0.55),
               "done": (DIM_BORDER, 1, 0.55), "other": (DIM_BORDER, 1, 1.0)}
 
-# ----- hai cỡ của khối "hai đèn + biểu ngữ phán quyết" -----
 VERDICT_ROOMY = dict(row_h=28, lamp_o=11, lamp_i=8, label_fs=13, tag_fs=15, label_x=46, tag_dx=18, bw=260, bh=34, bdy=62, banner_fs=17)
 VERDICT_COMPACT = dict(row_h=22, lamp_o=9, lamp_i=6, label_fs=12, tag_fs=13, label_x=44, tag_dx=16, bw=240, bh=28, bdy=48, banner_fs=15)
 
 
 class Layout:
-    """Vị trí các khung trên màn hình (toạ độ hệ thiết kế). Mỗi app tự khai báo một bộ."""
-
     def __init__(self, **kw):
-        self.q_x = 150              # x bắt đầu của hàng thẻ trong CALL STACK và CUTOFF
+        self.q_x = 150
         self.__dict__.update(kw)
 
 
 class Metrics:
-    """Kích thước thẻ trong từng khung. Cố định với 8-puzzle, đổi theo số phòng với robot hút bụi."""
-
     def __init__(self, cell, q, e):
-        self.cell_w, self.cell_h, self.cell_gap, self.section_gap = cell    # thẻ trong bảng node
-        self.q_w, self.q_h, self.q_pitch, self.q_max = q                    # thẻ trong CALL STACK (rộng, cao, bước, tối đa)
-        self.e_w, self.e_h, self.e_pitch, self.e_max = e                    # thẻ trong CUTOFF
+        self.cell_w, self.cell_h, self.cell_gap, self.section_gap = cell
+        self.q_w, self.q_h, self.q_pitch, self.q_max = q
+        self.e_w, self.e_h, self.e_pitch, self.e_max = e
 
 
 class DLSScreen:
@@ -1264,48 +1081,36 @@ class DLSScreen:
     TABLE_TITLE = ""
     VERDICT_STYLE = VERDICT_ROOMY
 
-    # =====================================================================
-    # HOOK: mỗi app bài toán ghi đè các hàm này
-    # =====================================================================
     def build_metrics(self):
-        """Trả về Metrics theo bài đang nạp."""
         raise NotImplementedError
 
     def draw_card(self, s, state, cx, cy, w, h, scale, alpha):
-        """Vẽ một trạng thái thành thẻ nhỏ (dùng trong bảng node, CALL STACK, CUTOFF). Trả về Rect đã vẽ."""
         raise NotImplementedError
 
     def anchors(self):
-        """Hai điểm mà thẻ bay tới / bay ra: {"child": (x, y), "node": (x, y)}."""
         raise NotImplementedError
 
     def draw_goal(self, s, x):
-        """Vẽ đích ở đầu trang, bên trái ô số liệu đầu tiên (x là mép trái của dải ô số liệu)."""
         raise NotImplementedError
 
     def draw_side(self, s, ev, p):
-        """Vẽ khung bên phải: nút đang xét, nút con, hai đèn kiểm tra."""
         raise NotImplementedError
 
     def draw_stage(self, s, ev, p):
-        """Vẽ phần minh họa lớn (ngôi nhà của robot). 8-puzzle không dùng."""
+        pass
 
     def update_stage(self, dt, ev):
-        """Cập nhật hiệu ứng chuyển động của bàn cờ / ngôi nhà theo sự kiện hiện tại."""
+        pass
 
     def on_loaded(self):
-        """Gọi sau mỗi lần nạp bài mới."""
+        pass
 
     def on_rescale(self):
-        """Gọi khi đổi kích thước cửa sổ (xóa các hình đã vẽ sẵn)."""
+        pass
 
     def open_editor(self):
-        """Mở hộp thoại tự đặt: tạo một dialog và gán vào self.dialog."""
         raise NotImplementedError
 
-    # =====================================================================
-    # Khởi tạo
-    # =====================================================================
     def __init__(self, session):
         pygame.init()
         L = self.LAYOUT
@@ -1319,7 +1124,7 @@ class DLSScreen:
         self.clock = pygame.time.Clock()
         self.mouse = (0, 0)
         self.toast = ("", 0.0)
-        self.dialog = None                      # hộp thoại đang mở (nếu có)
+        self.dialog = None
         self.cap_text, self.cap_age = "", 0.0
         self.bar_y = L.code.y + 36.0
         self.speed_x = self.limit_label_x = self.limit_x = 0
@@ -1335,9 +1140,9 @@ class DLSScreen:
             buttons.append(Button((bx, y, w, 40), label, key))
             bx += w + 6
             if key == "slow":
-                self.speed_x = bx - 4           # chỗ ghi "x1", "x2"... giữa hai nút − và +
+                self.speed_x = bx - 4
                 bx += 50
-        self.limit_label_x = bx + 10            # chữ "Giới hạn", rồi nút −, con số, nút +
+        self.limit_label_x = bx + 10
         bx += 72
         buttons.append(Button((bx, y, 36, 40), "−", "lim_down"))
         self.limit_x = bx + 36 + 22
@@ -1368,9 +1173,8 @@ class DLSScreen:
         self.on_rescale()
 
     def reload_view(self):
-        """Gọi mỗi khi session nạp bài mới: đặt lại các hiệu ứng."""
         self.M = self.build_metrics()
-        self.anim_tab, self.anim_q, self.anim_e = {}, {}, {}      # vị trí đang bay của thẻ trong 3 khung
+        self.anim_tab, self.anim_q, self.anim_e = {}, {}, {}
         self.scroll = 0.0
         self.lamps = [[70, 80, 100], [70, 80, 100]]
         self.banner_key, self.banner_age = None, 1.0
@@ -1381,9 +1185,6 @@ class DLSScreen:
     def ev(self):
         return self.session.ev
 
-    # =====================================================================
-    # Nhận lệnh từ nút bấm / phím
-    # =====================================================================
     def press(self, key):
         ss, player = self.session, self.session.player
         if key == "play":
@@ -1422,7 +1223,6 @@ class DLSScreen:
         self.show_notice()
 
     def apply_custom(self, init, goal):
-        """Hộp thoại gọi khi bấm Áp dụng."""
         self.session.load_custom(init, goal)
         self.reload_view()
         self.show_notice()
@@ -1432,16 +1232,13 @@ class DLSScreen:
         if notice:
             self.toast = (notice, 3.5)
 
-    # =====================================================================
-    # Cập nhật hiệu ứng mỗi khung hình
-    # =====================================================================
     def update(self, dt):
         ss, L = self.session, self.LAYOUT
         self.toast = (self.toast[0], max(0.0, self.toast[1] - dt))
         ss.update(dt)
         ev = ss.ev
         self.update_stage(dt, ev)
-        for k in range(2):                                  # hai đèn kiểm tra đổi màu mượt
+        for k in range(2):
             g = ev["gate"][k]
             tgt = LAMP_OFF if g is None else (GATE_ON[k] if g else GREEN)
             self.lamps[k] = [sm(self.lamps[k][j], tgt[j], 12, dt) for j in range(3)]
@@ -1458,7 +1255,6 @@ class DLSScreen:
         self.update_cutoffs(dt, ev)
 
     def table_layout(self, tn):
-        """Xếp các nút theo độ sâu: trả về (vị trí từng nút, tiêu đề từng độ sâu, tổng chiều cao)."""
         M, nodes = self.M, self.session.rec.nodes
         cols = max(1, int((self.LAYOUT.tab.w - 28 + M.cell_gap) // (M.cell_w + M.cell_gap)))
         by_depth = {}
@@ -1483,7 +1279,7 @@ class DLSScreen:
         focus = ev["node_eid"] if ev["node_eid"] is not None else (tn - 1 if tn else None)
         if ev["child_eid"] is not None and ev["child_eid"] < tn:
             focus = ev["child_eid"]
-        if focus is not None and focus in self.tpos:                    # cuộn bảng tới nút đang xét
+        if focus is not None and focus in self.tpos:
             tgt = self.tpos[focus][1] - view_h * 0.4
             self.scroll = sm(self.scroll, max(0, min(tgt, max(0, self.ttotal - view_h))), 5, dt)
         cb = self.anchors()["child"]
@@ -1492,7 +1288,7 @@ class DLSScreen:
                 del self.anim_tab[eid]
         for eid, (x, y) in self.tpos.items():
             a = self.anim_tab.get(eid)
-            if a is None:                                               # nút mới bay ra từ ô "child"
+            if a is None:
                 a = self.anim_tab[eid] = [cb[0] - tab.x - M.cell_w / 2, cb[1] - tab.y - 36 + self.scroll - M.cell_h / 2, 0.35, 0.0]
             a[0], a[1] = sm(a[0], x, 7, dt), sm(a[1], y, 7, dt)
             a[2], a[3] = sm(a[2], 1.0, 7, dt), sm(a[3], 1.0, 9, dt)
@@ -1500,11 +1296,11 @@ class DLSScreen:
     def update_stack(self, dt, ev):
         L, M = self.LAYOUT, self.M
         st, cb = ev["stack"], self.anchors()["child"]
-        start = max(0, len(st) - M.q_max)                               # ngăn xếp dài quá thì chỉ hiện phần đỉnh
+        start = max(0, len(st) - M.q_max)
         for eid in list(self.anim_q):
             if eid >= ev["tn"]:
                 del self.anim_q[eid]
-        for i, eid in enumerate(st):                                    # lời gọi mới: thẻ bay từ ô "child" lên đỉnh ngăn xếp
+        for i, eid in enumerate(st):
             a = self.anim_q.get(eid)
             if a is None:
                 a = self.anim_q[eid] = [cb[0], cb[1], 0.4, 0.0, False]
@@ -1515,7 +1311,7 @@ class DLSScreen:
             a[2] = sm(a[2], 1.0, 8, dt)
             a[3] = sm(a[3], 1.0 if idx >= 0 else 0.0, 8, dt)
         gone = []
-        for eid, a in self.anim_q.items():                              # lời gọi kết thúc: thẻ bay lên rồi mờ dần
+        for eid, a in self.anim_q.items():
             if eid not in st:
                 a[4] = True
                 a[1] = sm(a[1], L.q_y + 20, 7, dt)
@@ -1543,9 +1339,6 @@ class DLSScreen:
             a[2] = sm(a[2], 1.0, 8, dt)
             a[3] = sm(a[3], 1.0 if idx >= 0 else 0.0, 8, dt)
 
-    # =====================================================================
-    # Vẽ
-    # =====================================================================
     def draw(self):
         s, L = self.canvas, self.LAYOUT
         s.fill(BG)
@@ -1567,7 +1360,7 @@ class DLSScreen:
             G.rect(s, (60, 40, 18), r, border_radius=17)
             G.rect(s, ORANGE, r, 2, border_radius=17)
             lines = wrap(self.toast[0], f, r.w - 24)
-            if len(lines) > 1:                                          # câu dài: nới khung lên hai dòng
+            if len(lines) > 1:
                 r.h, r.bottom = 48, L.tab.bottom - 12
                 G.rect(s, (60, 40, 18), r, border_radius=17)
                 G.rect(s, ORANGE, r, 2, border_radius=17)
@@ -1577,7 +1370,6 @@ class DLSScreen:
             self.dialog.draw(s, self.mouse)
 
     def limit_badge(self, s, r, value):
-        """Huy hiệu tròn nhỏ ghi limit còn lại ở góc trên bên phải một thẻ."""
         if value is None:
             return
         f = font("segoeui", 11, True)
@@ -1604,7 +1396,7 @@ class DLSScreen:
             text(s, str(val), f2, col, (r.centerx, r.y + 22), "midtop")
             x = r.x - 8
         self.draw_goal(s, x)
-        cont = pygame.Rect(494, 10, 282, 64)                    # thẻ ghi tên thuật toán đang chạy và giới hạn độ sâu
+        cont = pygame.Rect(494, 10, 282, 64)
         G.rect(s, (16, 21, 34), cont, border_radius=18)
         G.rect(s, PANEL_L, cont, 1, border_radius=18)
         pill = pygame.Rect(500, 16, 270, 52)
@@ -1619,7 +1411,7 @@ class DLSScreen:
         panel(s, rect, f"mã nguồn  {self.session.info['name']}(problem, limit)", ACCENT)
         G.rect(s, shade(ACCENT, 0.6), rect, 2, border_radius=14)
         top = rect.y + 36
-        G.rect(s, (24, 32, 52), (rect.x + 8, self.bar_y, rect.w - 16, L.line_h), border_radius=6)     # thanh sáng ở dòng đang chạy
+        G.rect(s, (24, 32, 52), (rect.x + 8, self.bar_y, rect.w - 16, L.line_h), border_radius=6)
         glow = pygame.Surface((round((rect.w - 16) * SC), round(L.line_h * SC)), pygame.SRCALPHA)
         glow.fill((*ACCENT, 40))
         s.blit(glow, (round((rect.x + 8) * SC), round(self.bar_y * SC)))
@@ -1629,12 +1421,12 @@ class DLSScreen:
         for i, (bright, dim) in enumerate(self.code_lines):
             y = top + i * L.line_h
             active = i == ev["line"]
-            if code[i].strip():                                         # dòng trống giữa hai hàm: không ghi số
+            if code[i].strip():
                 text(s, str(i + 1), f, ACCENT if active else (70, 82, 110), (rect.x + 34, y + 4), "topright")
             s.blit(bright if active else dim, (round((rect.x + 46) * SC), round((y - 2) * SC)))
         text(s, f"dòng {ev['line'] + 1} · sự kiện {self.session.player.i + 1}/{len(self.session.player.events)}",
              font("segoeui", 13), MUTED, (rect.right - 14, rect.y + 12), "topright")
-        cap = pygame.Rect(rect.x + 10, rect.bottom - 72, rect.w - 20, 62)                             # câu giải thích dòng đang chạy
+        cap = pygame.Rect(rect.x + 10, rect.bottom - 72, rect.w - 20, 62)
         G.rect(s, (14, 20, 34), cap, border_radius=10)
         G.rect(s, PANEL_L, cap, 1, border_radius=10)
         a = min(1.0, self.cap_age / 0.25)
@@ -1649,7 +1441,7 @@ class DLSScreen:
         clip = s.get_clip()
         setclip(s, view)
         oy = tab.y + 36 - self.scroll
-        for d, y, n in self.theads:                                     # tiêu đề từng độ sâu
+        for d, y, n in self.theads:
             yy = oy + y
             if view.y - 30 < yy < view.bottom:
                 text(s, f"Độ sâu {d}", font("segoeui", 14, True), GOLD, (tab.x + 18, yy + 2))
@@ -1657,7 +1449,7 @@ class DLSScreen:
                 G.line(s, PANEL_L, (tab.x + 14, yy + 21), (tab.right - 14, yy + 21))
         nodes = ss.rec.nodes
         pulse = 0.5 + 0.5 * math.sin(pygame.time.get_ticks() / 220)
-        order = sorted(self.anim_tab, key=lambda e: (e == ev["node_eid"], e in ev["path"]))      # nút đang xét và đường lời giải vẽ sau cùng
+        order = sorted(self.anim_tab, key=lambda e: (e == ev["node_eid"], e in ev["path"]))
         for eid in order:
             x, y, sc, al = self.anim_tab[eid]
             cx, cy = tab.x + x + M.cell_w / 2, oy + y + M.cell_h / 2
@@ -1671,12 +1463,12 @@ class DLSScreen:
                 G.rect(s, shade(ORANGE, 0.45), r.inflate(10, 10), 2, border_radius=10)
             G.rect(s, col, r.inflate(2, 2), bw, border_radius=8)
             self.limit_badge(s, r, nodes[eid]["limit"])
-        if len(ev["stack"]) > 1:                                        # nối các nút trên ngăn xếp lời gọi (đường đang đi xuống)
+        if len(ev["stack"]) > 1:
             pts = [(tab.x + self.anim_tab[e][0] + M.cell_w / 2, oy + self.anim_tab[e][1] + M.cell_h / 2)
                    for e in ev["stack"] if e in self.anim_tab]
             if len(pts) > 1:
                 G.lines(s, shade(ORANGE, 0.7), False, pts, 2)
-        if ev["path"]:                                                  # đường lời giải
+        if ev["path"]:
             pts = [(tab.x + self.anim_tab[e][0] + M.cell_w / 2, oy + self.anim_tab[e][1] + M.cell_h / 2)
                    for e in ev["path"] if e in self.anim_tab]
             if len(pts) > 1:
@@ -1686,7 +1478,7 @@ class DLSScreen:
                 for q in pts[:n + 1]:
                     G.circle(s, GOLD, q, 5)
         s.set_clip(clip)
-        if self.ttotal > view.h:                                        # thanh cuộn
+        if self.ttotal > view.h:
             th = max(30, view.h * view.h / self.ttotal)
             ty = view.y + (view.h - th) * (self.scroll / max(1, self.ttotal - view.h))
             G.rect(s, PANEL_L, (tab.right - 8, ty, 4, th), border_radius=2)
@@ -1713,7 +1505,7 @@ class DLSScreen:
                 G.rect(s, ORANGE if eid == top else BLUE, r.inflate(2, 2), 3 if eid == top else 2, border_radius=8)
                 self.limit_badge(s, r, nodes[eid]["limit"])
         s.set_clip(clip)
-        if top is not None and top in self.anim_q:                      # mũi tên "ĐỈNH" trên lời gọi đang chạy
+        if top is not None and top in self.anim_q:
             x = self.anim_q[top][0]
             G.polygon(s, ORANGE, [(x - 7, L.q_y + 22), (x + 7, L.q_y + 22), (x, L.q_y + 30)])
         extra = len(ev["stack"]) - M.q_max
@@ -1737,7 +1529,7 @@ class DLSScreen:
     def draw_controls(self, s):
         L, ss = self.LAYOUT, self.session
         player = ss.player
-        bar = pygame.Rect(12, L.bar_y, L.W - 24, 6)                     # thanh tiến độ
+        bar = pygame.Rect(12, L.bar_y, L.W - 24, 6)
         G.rect(s, PANEL_L, bar, border_radius=3)
         frac = (player.i + player.progress) / max(1, player.last + 1)
         G.rect(s, ACCENT, (bar.x, bar.y, max(6, bar.w * frac), bar.h), border_radius=3)
@@ -1753,9 +1545,7 @@ class DLSScreen:
         text(s, "Giới hạn", font("segoeui", 14, True), MUTED, (self.limit_label_x, L.btn_y + 20), "midleft")
         text(s, str(ss.limit), font("segoeui", 22, True), ACCENT, (self.limit_x, L.btn_y + 20), "center")
 
-    # ---------- khối dùng chung cho khung bên phải ----------
     def draw_verdict(self, s, area, y, ev, p):
-        """Hai đèn kiểm tra (nhãn lấy từ DLS_INFO ở mục 1.3) và biểu ngữ kết luận ("ĐÍCH!", "Hết giới hạn → cutoff", ...)."""
         v = self.VERDICT_STYLE
         for k, label in enumerate(self.session.info["gates"]):
             yy = y + k * v["row_h"]
@@ -1777,14 +1567,10 @@ class DLSScreen:
             text(s, VERDICT_TEXT[vb], font("segoeui", v["banner_fs"], True), col, r.center, "center", alpha=ease)
 
     def flash_duplicate(self, s, rect, p):
-        """Nhấp nháy đỏ lên thẻ nút con khi nhánh của nó trả về cutoff / failure."""
         flash = pygame.Surface((round(rect.w * SC), round(rect.h * SC)), pygame.SRCALPHA)
         flash.fill((255, 98, 112, int(70 * (0.5 + 0.5 * math.sin(p * 12)))))
         s.blit(flash, (round(rect.x * SC), round(rect.y * SC)))
 
-    # =====================================================================
-    # Vòng lặp chính: nhận phím / chuột rồi gọi press()
-    # =====================================================================
     def to_canvas(self, pos):
         L = self.LAYOUT
         ww, wh = self.win.get_size()
@@ -1814,7 +1600,7 @@ class DLSScreen:
             if b.rect.collidepoint(m):
                 self.press(b.key)
                 return
-        if L.bar_y - 6 <= m[1] <= L.bar_y + 12 and 12 <= m[0] <= L.W - 12:                    # bấm lên thanh tiến độ để tua
+        if L.bar_y - 6 <= m[1] <= L.bar_y + 12 and 12 <= m[0] <= L.W - 12:
             self.session.stop_replay()
             self.session.player.seek(int((m[0] - 12) / (L.W - 24) * len(self.session.player.events)))
 
@@ -1844,13 +1630,10 @@ class DLSScreen:
             pygame.display.flip()
 
 
-# ------------------------------------------------------------------------------------------------------
-# 2.4  HÌNH VẼ RIÊNG CỦA ROBOT HÚT BỤI: ngôi nhà, robot và thẻ trạng thái
-# ------------------------------------------------------------------------------------------------------
 ROOM_TYPES = ["living", "kitchen", "bedroom", "bath", "study", "hall"]
 ROOM_NAMES = {"living": "Phòng khách", "kitchen": "Bếp", "bedroom": "Phòng ngủ", "bath": "Phòng tắm",
               "study": "Làm việc", "hall": "Hành lang", "storage": "Kho"}
-SCENE = pygame.Rect(524, 92, 864, 340)         # vùng ngôi nhà trên màn hình
+SCENE = pygame.Rect(524, 92, 864, 340)
 
 
 ISO = {"TW": 100.0, "TH": 50.0, "OX": 0.0, "OY": 0.0, "ZK": 1.0}
@@ -2219,7 +2002,6 @@ def mini_state(state, w, h):
 
 
 def blit_state(dst, state, cx, cy, w, h, scale=1.0, alpha=1.0):
-    """Vẽ thẻ nhỏ `state` kích thước w x h tâm (cx, cy). Trả về Rect đã vẽ."""
     img = mini_state(state, w, h)
     owned = False
     if abs(scale - 1) > 0.02:
@@ -2237,9 +2019,9 @@ def blit_state(dst, state, cx, cy, w, h, scale=1.0, alpha=1.0):
 class BigCard:
     def __init__(self, rect):
         self.rect = pygame.Rect(rect)
-        self.n = 0                  # số phòng đang vẽ
-        self.rx = None              # vị trí ngang của robot (trượt mượt)
-        self.dirt = []              # mức bẩn của từng phòng, 0..1 (đổi màu mượt)
+        self.n = 0
+        self.rx = None
+        self.dirt = []
         self.alpha = 1.0
 
     def reset(self):
@@ -2293,9 +2075,6 @@ class BigCard:
         G.circle(s, fd(ORANGE), (cx, top + 15), 3.5)
 
 
-# ------------------------------------------------------------------------------------------------------
-# 2.5  MÀN HÌNH ROBOT HÚT BỤI VÀ HỘP THOẠI TỰ ĐẶT
-# ------------------------------------------------------------------------------------------------------
 ACTION_LABEL = {"Suck": "↓ Suck (hút bụi)", "Left": "← Left", "Right": "Right →"}
 
 
@@ -2313,8 +2092,8 @@ class VacuumScreen(DLSScreen):
         self.scene = Scene()
         self.node_card = BigCard((side.x + 12, side.y + 28, side.w - 24, 64))
         self.child_card = BigCard((side.x + 12, side.y + 130, side.w - 24, 64))
-        self.child_cache = None             # trạng thái nút con gần nhất (để thẻ child không trống khi chưa có nút con)
-        self.s_pos, self.s_dirt, self.s_theta, self.spin = 0.0, [], 0.0, 0.0    # chuyển động của robot và bụi trong nhà
+        self.child_cache = None
+        self.s_pos, self.s_dirt, self.s_theta, self.spin = 0.0, [], 0.0, 0.0
         self.sucking, self.particles = False, []
         super().__init__(VacuumSession())
 
@@ -2326,9 +2105,8 @@ class VacuumScreen(DLSScreen):
     def SUBTITLE(self):
         return f"Robot hút bụi · {self.n} phòng"
 
-    # ---------- phần riêng: kích thước thẻ, vị trí, hình vẽ ----------
     def build_metrics(self):
-        L, w = self.LAYOUT, max(76, 16 * self.n + 16)                # thẻ rộng ra khi nhiều phòng
+        L, w = self.LAYOUT, max(76, 16 * self.n + 16)
         room = L.W - 24 - L.q_x - 40
         return Metrics(cell=(w, 50, 8, 6), q=(w, 50, w + 10, max(4, int(room // (w + 10)))), e=(w - 6, 46, w, max(4, int(room // w))))
 
@@ -2356,7 +2134,6 @@ class VacuumScreen(DLSScreen):
     def on_rescale(self):
         self.scene.bg = None
 
-    # ---------- chuyển động của robot ----------
     def update_stage(self, dt, ev):
         replay = self.session.replay
         self.update_scene(replay.state if replay else ev["node_state"], dt)
@@ -2370,7 +2147,6 @@ class VacuumScreen(DLSScreen):
         return ev["child"][0] if ev["child"] else (self.child_cache or ev["node_state"])
 
     def update_scene(self, state, dt):
-        """Robot trượt sang phòng của `state`, quay mặt theo hướng đi, hút bụi ở phòng vừa sạch."""
         sc = self.scene
         target = float(room_index(state))
         old = self.s_pos
@@ -2397,7 +2173,6 @@ class VacuumScreen(DLSScreen):
             if p[3] > 0.45:
                 self.particles.remove(p)
 
-    # ---------- ngôi nhà ----------
     def draw_stage(self, s, ev, p):
         sc, n = self.scene, self.n
         if sc.bg is None:
@@ -2408,14 +2183,14 @@ class VacuumScreen(DLSScreen):
         s.blit(sc.bg, rp.topleft, rp)
         clip = s.get_clip()
         setclip(s, SCENE)
-        for i in range(n):                                              # phòng sạch: sàn sáng lên
+        for i in range(n):
             gr, gc = sc.cell_of(i)
             r0, c0 = sc.origin(gr, gc)
             cl = 1 - self.s_dirt[i]
             if cl > 0.02:
                 alpha_poly(s, [P(r0, c0), P(r0, c0 + sc.RS), P(r0 + sc.RS, c0 + sc.RS), P(r0 + sc.RS, c0)], (255, 255, 255, int(46 * cl)))
         pulse = 0.5 + 0.5 * math.sin(pygame.time.get_ticks() / 260)
-        for i in range(n):                                              # phòng bẩn: vệt bụi và vòng vàng nhấp nháy
+        for i in range(n):
             d = self.s_dirt[i]
             if d < 0.03:
                 continue
@@ -2434,14 +2209,14 @@ class VacuumScreen(DLSScreen):
         rc, cc = sc.pos_at(self.s_pos)
         rd = rc + cc
         drawn = False
-        for depth, fn in sc.objs:                                       # đồ đạc và robot xếp theo độ sâu để che nhau đúng
+        for depth, fn in sc.objs:
             if not drawn and depth >= rd:
                 draw_robot(s, rc, cc, self.s_theta, self.spin, 0.44, self.sucking)
                 drawn = True
             fn(s)
         if not drawn:
             draw_robot(s, rc, cc, self.s_theta, self.spin, 0.44, self.sucking)
-        for i in range(n):                                              # nhãn phòng A, B, C...
+        for i in range(n):
             gr, gc = sc.cell_of(i)
             r0, c0 = sc.origin(gr, gc)
             x, y = P(r0 + sc.RS - 0.28, c0 + 0.36)
@@ -2449,13 +2224,13 @@ class VacuumScreen(DLSScreen):
             r = pygame.Rect(x - 13, y - 10, 26, 20)
             G.rect(s, ACCENT if on else (30, 38, 58), r, border_radius=6)
             text(s, letter(i), font("segoeui", 14, True), INK_ON_ACCENT if on else TEXT, r.center, "center")
-        for pr, pc, z, age in self.particles:                           # hạt bụi bị hút vào robot
+        for pr, pc, z, age in self.particles:
             x0, y0 = P(pr, pc, z)
             x1, y1 = P(rc, cc, 18)
             t = age / 0.45
             G.circle(s, (170, 162, 152), (x0 + (x1 - x0) * t, y0 + (y1 - y0) * t), 3)
         replay = self.session.replay
-        if ev["child"] and not replay:                                  # mũi tên báo robot sắp đi đâu
+        if ev["child"] and not replay:
             self.draw_intent(s, ev)
         s.set_clip(clip)
         G.rect(s, PANEL_L, SCENE, 1, border_radius=14)
@@ -2468,7 +2243,6 @@ class VacuumScreen(DLSScreen):
                  GREEN, chip.center, "center")
 
     def draw_intent(self, s, ev):
-        """Đường nét đứt từ phòng hiện tại tới phòng nút con (hoặc vòng tròn nếu đứng yên) kèm tên hành động."""
         sc = self.scene
         a_idx, b_idx = room_index(ev["node_state"]), room_index(ev["child"][0])
         if a_idx != b_idx:
@@ -2490,13 +2264,12 @@ class VacuumScreen(DLSScreen):
         G.rect(s, ACCENT, chip, 2, border_radius=13)
         text(s, ev["act"], font("segoeui", 14, True), ACCENT, chip.center, "center")
 
-    # ---------- khung bên phải: nút đang xét ----------
     def draw_side(self, s, ev, p):
         r, nc, cc = self.LAYOUT.side, self.node_card, self.child_card
         panel(s, r, "nút đang xét", ORANGE)
         text(s, f"limit = {ev['limit']}", font("segoeui", 12), GOLD, (r.right - 14, r.y + 12), "topright")
         nc.draw(s, "node", ORANGE, ev["node_state"])
-        if ev["act"]:                                                   # hành động đang thử
+        if ev["act"]:
             chip = pygame.Rect(0, 0, 160, 22)
             chip.midtop = (r.centerx, nc.rect.bottom + 6)
             G.rect(s, shade(ACCENT, 0.3), chip, border_radius=11)
@@ -2515,7 +2288,6 @@ class VacuumScreen(DLSScreen):
 
 
 class VacuumDialog:
-    """Hộp thoại "Tự đặt": vẽ và nhận chuột. Việc đổi số phòng, chọn bụi, áp dụng do VacuumEditor (mục 1.4) làm."""
     MOD = pygame.Rect(320, 210, 760, 520)
 
     def __init__(self, screen):
@@ -2534,7 +2306,6 @@ class VacuumDialog:
         return self.MOD.x + 40 + i * w, w
 
     def rects(self, i):
-        """Ba ô của phòng i: chọn nơi robot bắt đầu, bật/tắt bụi, chọn phòng đích."""
         x, w = self.column(i)
         M = self.MOD
         return (pygame.Rect(x + 6, M.y + 150, w - 12, 34), pygame.Rect(x + 6, M.y + 224, w - 12, 84),
@@ -2607,11 +2378,6 @@ class VacuumDialog:
         for b in self.buttons:
             b.active = b.key == "apply"
             b.draw(s, mouse)
-
-
-# ------------------------------------------------------------------------------------------------------
-# 2.6  CHẠY
-# ------------------------------------------------------------------------------------------------------
 
 
 def main():
