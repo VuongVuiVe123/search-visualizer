@@ -190,3 +190,125 @@ def _caption_priority(role, c, call):
     if role == "add_child":
         return f"{call}(frontier, child): chèn nút con (g = {c['child_cost']}) vào hàng đợi theo thứ tự g tăng dần."
     return None
+
+
+# =====================================================================
+# DLS ĐỆ QUY: recursive_dls(problem, node, limit) và DLS(problem, limit)
+# =====================================================================
+# Dòng 'return "cutoff"' xuất hiện hai lần: lần đầu (sau "if limit == 0") đổi thành "return_limit"
+# trong tracing/dls_tracer.py. Dòng gọi đệ quy có hai sự kiện: lúc gọi (..._call) và lúc trả về (..._end).
+DLS_ROLES = [
+    ("goal_test",       r"^if is_goal\(problem, node\.state\):$"),
+    ("return_solution", r"^return solution\(node\)$"),
+    ("limit_test",      r"^if limit == 0:$"),
+    ("return_cutoff",   r'^return "cutoff"$'),
+    ("flag_false",      r"^cutoff_occurred = False$"),
+    ("for_action",      r"^for action in .*:$"),
+    ("make_child",      r"^child = child_node\(problem, node, action\)$"),
+    ("recurse",         r"^result = recursive_dls\(problem, child, limit - 1\)$"),
+    ("is_cutoff",       r'^if result == "cutoff":$'),
+    ("flag_true",       r"^cutoff_occurred = True$"),
+    ("is_found",        r'^elif result != "failure":$'),
+    ("return_result",   r"^return result$"),
+    ("check_flag",      r"^if cutoff_occurred:$"),
+    ("return_failure",  r'^return "failure"$'),
+    ("make_root",       r"^node = Node\(problem\.initial_state\)$"),
+    ("start",           r"^return recursive_dls\(problem, node, limit\)$"),
+]
+
+
+def dls_role_of(code_line):
+    text = code_line.strip()
+    for role, pattern in DLS_ROLES:
+        if re.match(pattern, text):
+            return role
+    return None
+
+
+DLS_DURATION = {
+    "make_root": 0.9, "start_call": 0.9, "start_end": 2.2, "goal_test": 0.6, "return_solution": 1.2,
+    "limit_test": 0.6, "return_limit": 1.0, "flag_false": 0.4, "for_action": 0.5, "make_child": 0.9,
+    "recurse_call": 0.8, "recurse_end": 0.9, "is_cutoff": 0.5, "flag_true": 0.5, "is_found": 0.5,
+    "return_result": 0.7, "check_flag": 0.5, "return_cutoff": 0.9, "return_failure": 0.9,
+}
+
+
+def dls_duration(role, c):
+    if role == "goal_test" and c["is_goal"]:
+        return 1.0
+    if role == "limit_test" and c["limit"] == 0:
+        return 0.9
+    return DLS_DURATION.get(role, 0.6)
+
+
+def _dls_result(r):
+    """Kết quả một lần gọi recursive_dls, viết thành chữ."""
+    if isinstance(r, list):
+        return f"LỜI GIẢI {len(r) - 1} bước"
+    return f'"{r}"'
+
+
+def _actions_text(acts):
+    return " → ".join(acts) if len(acts) <= 12 else " → ".join(acts[:10]) + " → …"
+
+
+def dls_caption(role, c):
+    """c: thông tin lúc dòng vừa chạy xong (xem DLSRecording.emit trong tracing/dls_tracer.py)."""
+    lim, d = c["limit"], c["depth"]
+    if role == "make_root":
+        return "node = Node(initial_state): tạo nút gốc từ trạng thái đầu."
+    if role == "start_call":
+        return f"return recursive_dls(problem, node, limit): gọi đệ quy cho nút gốc với giới hạn limit = {lim}."
+    if role == "start_end":
+        r = c["ret"]
+        if isinstance(r, list):
+            acts = c["solution"]
+            return f"DLS trả về lời giải {len(acts)} bước (giới hạn {lim}): " + (_actions_text(acts) or "đã ở đích")
+        if r == "cutoff":
+            return (f'DLS trả về "cutoff": không có lời giải trong giới hạn độ sâu {lim}. '
+                    "Tăng giới hạn (nút + ở khung CALL STACK) để tìm sâu hơn.")
+        return 'DLS trả về "failure": đã thử hết mọi nhánh, bài toán không có lời giải.'
+    if role == "goal_test":
+        if c["is_goal"]:
+            return f"is_goal(problem, node.state): ĐÚNG! Nút ở độ sâu {d} là trạng thái đích."
+        return f"is_goal(problem, node.state)? Chưa phải đích (nút ở độ sâu {d}, còn limit = {lim})."
+    if role == "return_solution":
+        return f"return solution(node): trả lời giải {len(c['solution'])} bước lên lời gọi phía trên."
+    if role == "limit_test":
+        if lim == 0:
+            return "if limit == 0: ĐÚNG, đã hết giới hạn độ sâu → không mở rộng nút này nữa."
+        return f"if limit == 0? Còn limit = {lim} → được mở rộng nút này."
+    if role == "return_limit":
+        return 'return "cutoff": báo lên trên là nhánh này bị CẮT vì hết giới hạn (chưa chắc là không có lời giải).'
+    if role == "flag_false":
+        return "cutoff_occurred = False: chưa có nhánh con nào bị cắt."
+    if role == "for_action":
+        return f"for action in problem.actions(...): thử hành động «{c['action']}»."
+    if role == "make_child":
+        return f"child_node(problem, node, «{c['action']}»): {c['describe']}; nút con ở độ sâu {d + 1}."
+    if role == "recurse_call":
+        return (f"result = recursive_dls(problem, child, limit - 1): gọi đệ quy xuống nút con với limit = {lim - 1} "
+                "(thêm một lời gọi lên ngăn xếp).")
+    if role == "recurse_end":
+        return f"result = recursive_dls(...): lời gọi cho nút con kết thúc, trả về {_dls_result(c['result'])}."
+    if role == "is_cutoff":
+        if c["result"] == "cutoff":
+            return 'if result == "cutoff": ĐÚNG, nhánh con bị cắt vì hết giới hạn.'
+        return 'if result == "cutoff"? Không.'
+    if role == "flag_true":
+        return 'cutoff_occurred = True: ghi nhớ có nhánh bị cắt (để cuối cùng báo "cutoff" chứ không phải "failure").'
+    if role == "is_found":
+        if c["result"] != "failure":
+            return 'elif result != "failure": nhánh con trả về LỜI GIẢI → chuyển ngay lên trên.'
+        return 'elif result != "failure"? Không: nhánh con thất bại hẳn → thử hành động khác.'
+    if role == "return_result":
+        return "return result: chuyển lời giải lên lời gọi phía trên."
+    if role == "check_flag":
+        if c["flag"]:
+            return 'if cutoff_occurred: ĐÚNG, có nhánh con bị cắt → trả về "cutoff".'
+        return 'if cutoff_occurred? Không nhánh nào bị cắt → trả về "failure".'
+    if role == "return_cutoff":
+        return 'return "cutoff": đã thử hết hành động, trong nhánh này có chỗ bị cắt vì giới hạn.'
+    if role == "return_failure":
+        return 'return "failure": đã thử hết hành động, nhánh này chắc chắn không có lời giải.'
+    return c["line"].strip()

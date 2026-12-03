@@ -16,6 +16,7 @@
   "tracing/algorithm_info.py",
   "tracing/narration.py",
   "tracing/tracer.py",
+  "tracing/dls_tracer.py",
   "tracing/stats.py",
   "tracing/api.py"
 ]

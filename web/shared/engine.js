@@ -104,23 +104,28 @@ async function loadPython(base, setStatus) {
   const api = py.pyimport("tracing.api");
   PY.algos = () => JSON.parse(api.algos_json(""));
   PY.problem = pid => JSON.parse(api.problem_json(JSON.stringify(pid)));
-  PY.record = (pid, algo, init, goal) => JSON.parse(api.record_json(JSON.stringify([pid, algo, init, goal])));
+  PY.record = (pid, algo, init, goal, limit = null) => JSON.parse(api.record_json(JSON.stringify([pid, algo, init, goal, limit])));
   PY.quick = (pid, algo, init, goal) => JSON.parse(api.quick_json(JSON.stringify([pid, algo, init, goal])));
+  PY.limit = (pid, algo, init, goal, limit) => JSON.parse(api.limit_json(JSON.stringify([pid, algo, init, goal, limit])));
+  PY.fit = (pid, algo, init, goal) => JSON.parse(api.fit_json(JSON.stringify([pid, algo, init, goal])));
   PY.solvable = (pid, init, goal) => JSON.parse(api.solvable_json(JSON.stringify([pid, init, goal])));
   PY.random = (pid, algo, goal = null) => JSON.parse(api.random_json(JSON.stringify([pid, algo, goal])));
 }
 
+/* Một lần chạy đã ghi lại. Với DLS có thêm: limit, result ("found" / "cutoff" / "failure"),
+   cutoffs (các nút bị cắt vì hết giới hạn, theo thứ tự; sự kiện chỉ ghi số lượng nc). */
 class Rec {
-  constructor(pid, algo, init, goal) {
-    const d = PY.record(pid, algo, init, goal);
+  constructor(pid, algo, init, goal, limit = null) {
+    const d = PY.record(pid, algo, init, goal, limit);
     this.init = init; this.goal = goal; this.algo = algo;
     this.events = d.events; this.solution = d.solution; this.nodes = d.nodes;
+    this.cutoffs = d.cutoffs || []; this.limit = d.limit; this.result = d.result;
     for (const n of this.nodes) n.key = sk(n.state);
   }
 }
 
 /* ---------------- Engine ---------------- */
-const CODE_TOKEN = /\b(def|if|for|while|not|in|return|and)\b|\b[A-Za-z_]\w*(?=\()|\b(False|True|None)\b/g;
+const CODE_TOKEN = /\b(def|if|elif|for|while|not|in|is|return|and)\b|\b[A-Za-z_]\w*(?=\()|\b(False|True|None)\b|("[^"]*")/g;
 function tokenize(ln) {
   const lead = ln.length - ln.trimStart().length;
   ln = " ".repeat(Math.floor(lead / 2)) + ln.trimStart();
@@ -128,7 +133,7 @@ function tokenize(ln) {
   CODE_TOKEN.lastIndex = 0;
   while ((m = CODE_TOKEN.exec(ln))) {
     if (m.index > pos) segs.push([ln.slice(pos, m.index), [214, 222, 240]]);
-    const col = m[1] ? [255, 130, 170] : m[2] ? [255, 190, 110] : [110, 200, 255];
+    const col = m[1] ? [255, 130, 170] : m[2] ? [255, 190, 110] : m[3] ? [160, 230, 150] : [110, 200, 255];
     segs.push([m[0], col]); pos = m.index + m[0].length;
   }
   if (pos < ln.length) segs.push([ln.slice(pos), [214, 222, 240]]);
@@ -136,7 +141,7 @@ function tokenize(ln) {
 }
 
 const E = {
-  view: null, algos: {}, keys: [], algo: "bfs", preset: 0, speedI: 2, acc: [86, 214, 230], swX: 0,
+  view: null, algos: {}, keys: [], algo: "bfs", preset: 0, speedI: 2, acc: [86, 214, 230], swX: 0, limit: 0,
   toast: ["", 0], capText: "", capAge: 0, barY: 0, buttons: [], swRects: {},
 
   async start(view) {
@@ -166,21 +171,47 @@ const E = {
     } catch (e) { st.textContent = "Không khởi động được: " + e.message; console.error(e); }
   },
 
-  /* Công tắc chọn thuật toán ở đầu trang: 2 thẻ thì rộng, từ 3 thẻ trở lên thì thu gọn chữ. */
+  /* Công tắc chọn thuật toán ở đầu trang: 2 thẻ thì rộng, 3 thẻ thì thu gọn chữ,
+     từ 4 thẻ trở lên thì tên ở trên, nhãn ở dưới (bỏ dòng nhãn phụ). */
   layoutSwitch() {
-    const n = this.keys.length, wide = n <= 2, x0 = wide ? 462 : 420, total = wide ? 440 : 486;
+    const n = this.keys.length, wide = n <= 2, tight = n >= 4;
+    const x0 = wide ? 462 : tight ? 400 : 420, total = wide ? 440 : tight ? 512 : 486;
     const cw = (total - (n - 1) * 8) / n;
-    this.sw = { x0, total, nameX: wide ? 18 : 12, nameS: wide ? 26 : 22, lx: wide ? 90 : 64, l2S: wide ? 12 : 11 };
+    this.sw = { x0, total, tight, nameX: wide ? 18 : 12, nameS: wide ? 26 : 22, lx: wide ? 90 : 64, l2S: wide ? 12 : 11 };
     this.keys.forEach((k, i) => { this.swRects[k] = { x: x0 + i * (cw + 8), y: 16, w: cw, h: 52 }; });
   },
 
-  get presets() { return this.view.presets(this.algo); },
+  get presets() { return (this.view.problem.limitedPresets || {})[this.algo] || this.view.presets(this.algo); },
   get isStack() { return this.algos[this.algo].frontier === "stack"; },
+  /* DLS đệ quy: "frontier" của sự kiện là ngăn xếp lời gọi, không có explored; có giới hạn độ sâu this.limit. */
+  get isDLS() { return !!this.algos[this.algo].limited; },
+  qmax() { return this.isDLS ? Math.min(this.view.layout.qmax, this.algos[this.algo].maxDepth + 1) : this.view.layout.qmax; },
+  /* Số ghi ở góc thẻ: chi phí g (UCS) hoặc limit của lời gọi cho nút đó (DLS). */
+  badgeOf(n) { return this.isDLS ? n.limit : n.cost; },
+  /* Danh sách dưới khung frontier: explored (BFS, DFS, UCS) hoặc các nút bị cắt vì hết giới hạn (DLS). */
+  exploredOf(ev) { return this.isDLS ? this.rec.cutoffs.slice(0, ev.nc) : ev.explored; },
+  nodeTag(ev) {
+    if (this.hasCost) return [`g = ${ev.nodeCost}`, COL.gold];
+    if (this.isDLS) return [`limit = ${ev.limit}`, COL.gold];
+    return [`độ sâu ${ev.nodeDepth}`, COL.muted];
+  },
+  childTag(ev) {
+    if (!ev.child) return null;
+    if (this.hasCost) return `g = ${ev.child.cost}`;
+    if (this.isDLS) return `limit = ${ev.child.limit}`;
+    return null;
+  },
+  verdictColor(vb) {
+    return { ok: COL.green, dup: COL.red, goal: COL.gold, queued: COL.green, replace: COL.gold,
+      limit: COL.red, call: COL.cyan, cutoff: COL.orange, failure: COL.muted, found: COL.gold }[vb] || COL.cyan;
+  },
+  /* Nút con bị loại (trùng) hoặc nhánh của nó không có lời giải: giao diện cho thẻ nút con nhấp nháy đỏ. */
+  isRejected(vb) { return vb === "dup" || vb === "cutoff" || vb === "failure"; },
   get isPriority() { return this.algos[this.algo].frontier === "priority"; },
   get hasCost() { return !!this.algos[this.algo].cost; },
   /* Huy hiệu nhỏ ghi chi phí g ở góc trên bên phải một thẻ trạng thái (chỉ với thuật toán có chi phí, vd. UCS). */
   costBadge(r, g, al = 1) {
-    if (!this.hasCost || g === undefined || g === null) return;
+    if ((!this.hasCost && !this.isDLS) || g === undefined || g === null) return;
     const t = String(g), w = Math.max(17, tw(t, 11, 1) + 9);
     ctx.save(); ctx.globalAlpha = al;
     fillRR(r.x + r.w - w + 5, r.y - 7, w, 15, 7, css(this.acc));
@@ -192,9 +223,11 @@ const E = {
   seek(i) { this.evI = Math.max(0, Math.min(this.events.length - 1, i)); this.evT = 0; this.one = false; },
   quick(init, goal, algo) { return PY.quick(this.view.id, algo || this.algo, init, goal); },
 
-  load(init, goal) {
+  /* limit: giới hạn độ sâu (chỉ DLS); bỏ trống thì Python tự chọn (xem tracing/stats.fit_limit). */
+  load(init, goal, limit = null) {
     this.goal = goal;
-    this.rec = new Rec(this.view.id, this.algo, init, goal);
+    if (this.isDLS) this.limit = limit !== null && limit !== undefined ? limit : PY.fit(this.view.id, this.algo, init, goal);
+    this.rec = new Rec(this.view.id, this.algo, init, goal, this.isDLS ? this.limit : null);
     this.events = this.rec.events;
     this.evI = 0; this.evT = 0; this.playing = false; this.one = false;
     this.animTab = new Map(); this.animQ = new Map(); this.animE = new Map();
@@ -207,12 +240,28 @@ const E = {
     if (a === this.algo) return;
     const init = this.rec.init, goal = this.goal;
     this.playing = false; this.algo = a;
-    if (this.quick(init, goal, a)) this.load(init, goal);
-    else {
-      const p = this.presets[Math.min(1, this.presets.length - 1)];
-      this.preset = Math.min(1, this.presets.length - 1); this.load(p[1], p[2]);
-      this.toast = [`Bài đang đặt quá lớn với ${this.algos[a].name} (phải mở hơn ${this.algos[a].limit} nút) → chuyển sang bài mẫu.`, 3.5];
+    const q = this.quick(init, goal, a), al = this.algos[a];
+    if (q) {
+      this.load(init, goal, this.isDLS ? q[2] : null);      // DLS: dùng giới hạn nhỏ nhất tìm thấy lời giải
+      const p = this.presets[this.preset], same = p && JSON.stringify([p[1], p[2]]) === JSON.stringify([init, goal]);
+      if (!same) this.preset = -1;                          // bài mẫu của thuật toán mới khác bài đang đặt
+    } else {
+      const i = Math.min(1, this.presets.length - 1), p = this.presets[i];
+      this.preset = i; this.load(p[1], p[2], p[3]);
+      const why = this.isDLS ? `cần giới hạn quá ${al.maxDepth} hoặc phải sinh hơn ${al.limit} nút` : `phải mở hơn ${al.limit} nút`;
+      this.toast = [`Bài đang đặt quá lớn với ${al.name} (${why}) → chuyển sang bài mẫu.`, 3.5];
     }
+  },
+
+  /* Nút − / + giới hạn độ sâu của DLS: chạy lại cùng bài với limit mới. */
+  changeLimit(d) {
+    if (!this.isDLS) return;
+    const al = this.algos[this.algo], L = Math.max(0, Math.min(al.maxDepth, this.limit + d));
+    if (L === this.limit) { this.toast = [L === 0 ? "Giới hạn nhỏ nhất là 0." : `Giới hạn lớn nhất trên giao diện là ${al.maxDepth}.`, 2.5]; return; }
+    if (!PY.limit(this.view.id, this.algo, this.rec.init, this.goal, L)) {
+      this.toast = [`limit = ${L}: DLS phải sinh hơn ${al.limit} nút, quá lớn để trình chiếu.`, 3]; return;
+    }
+    this.playing = false; this.load(this.rec.init, this.goal, L);
   },
 
   press(key) {
@@ -228,8 +277,9 @@ const E = {
     else if (key === "slow") this.speedI = Math.max(0, this.speedI - 1);
     else if (key === "fast") this.speedI = Math.min(SPEEDS.length - 1, this.speedI + 1);
     else if (key.startsWith("alg_")) this.setAlgo(key.slice(4));
-    else if (/^p\d$/.test(key)) { const p = this.presets[+key[1]]; if (p) { this.preset = +key[1]; this.load(p[1], p[2]); } }
-    else if (key === "rand") { const [i, g] = this.view.randomPuzzle(this); this.preset = -1; this.load(i, g); }
+    else if (key === "lim_dec" || key === "lim_inc") this.changeLimit(key === "lim_inc" ? 1 : -1);
+    else if (/^p\d$/.test(key)) { const p = this.presets[+key[1]]; if (p) { this.preset = +key[1]; this.load(p[1], p[2], p[3]); } }
+    else if (key === "rand") { const [i, g, l] = this.view.randomPuzzle(this); this.preset = -1; this.load(i, g, l); }
     else if (key === "edit") this.view.editor.open(this);
     else this.view.press && this.view.press(key, this);
   },
@@ -246,6 +296,10 @@ const E = {
     b.push({ x: bx, y, w: 96, h: 40, label: "Tự đặt", key: "edit" }); bx += 104;
     b.push({ x: bx, y, w: 116, h: 40, label: "Ngẫu nhiên", key: "rand" }); bx += 124;
     for (const x of (this.view.extraButtons ? this.view.extraButtons(this) : [])) { b.push({ x: bx, y, h: 40, ...x }); bx += x.w + 8; }
+    if (this.isDLS) {                     // nút − / + giới hạn độ sâu, nằm bên phải khung CALL STACK
+      const lx = this.limitX(), ly = L.qy + 42;
+      b.push({ x: lx, y: ly, w: 44, h: 40, label: "−", key: "lim_dec" }, { x: lx + 156, y: ly, w: 44, h: 40, label: "+", key: "lim_inc" });
+    }
     this.buttons = b;
   },
 
@@ -261,6 +315,8 @@ const E = {
     }
     return [pos, heads, y];
   },
+
+  limitX() { return W - 12 - 330; },
 
   update(dt) {
     const last = this.events.length - 1, L = this.view.layout;
@@ -278,8 +334,9 @@ const E = {
     }
     const ev = this.ev;
     this.barY = sm(this.barY, L.code.y + 36 + ev.line * L.lh, 30, dt);
+    const on = this.isDLS ? [COL.gold, COL.red] : [COL.red, COL.red];      // màu đèn khi điều kiện đúng
     for (let k = 0; k < 2; k++) {
-      const g = ev.gate[k], t = g === null ? [84, 96, 120] : g ? COL.red : COL.green;
+      const g = ev.gate[k], t = g === null ? [84, 96, 120] : g ? on[k] : COL.green;
       this.lamps[k] = this.lamps[k].map((v, j) => sm(v, t[j], 12, dt));
     }
     const key = ev.verdict + "|" + (ev.child ? ev.child.key : "");
@@ -313,13 +370,13 @@ const E = {
   updateQueue(dt) {
     const L = this.view.layout, ev = this.ev, fr = ev.frontier, an = this.view.anchors(this), cb = an.child, nb = an.node;
     for (const e of [...this.animQ.keys()]) if (e >= ev.tn) this.animQ.delete(e);
-    const offset = this.isStack ? Math.max(0, fr.length - L.qmax) : 0;
+    const qmax = this.qmax(), offset = this.isStack || this.isDLS ? Math.max(0, fr.length - qmax) : 0;
     const inF = new Set(fr);
     fr.forEach((e, i) => {
       let a = this.animQ.get(e);
       if (!a) { a = [cb[0], cb[1], 0.4, 0, false]; this.animQ.set(e, a); }
       a[4] = false;
-      const idx = i - offset, show = idx >= 0 && idx < L.qmax;
+      const idx = i - offset, show = idx >= 0 && idx < qmax;
       a[0] = sm(a[0], L.qx + idx * L.qp + L.qcard.w / 2, 8, dt); a[1] = sm(a[1], L.qy + 60, 8, dt);
       a[2] = sm(a[2], 1, 8, dt); a[3] = sm(a[3], show ? 1 : 0, 8, dt);
     });
@@ -332,7 +389,7 @@ const E = {
     }
   },
   updateExplored(dt) {
-    const L = this.view.layout, ev = this.ev, ex = ev.explored, nb = this.view.anchors(this).node;
+    const L = this.view.layout, ev = this.ev, ex = this.exploredOf(ev), nb = this.view.anchors(this).node;
     const start = Math.max(0, ex.length - L.emax), has = new Set(ex);
     for (const e of [...this.animE.keys()]) if (!has.has(e)) this.animE.delete(e);
     ex.forEach((e, i) => {
@@ -351,10 +408,16 @@ const E = {
     ctx.save(); ctx.beginPath(); ctx.rect(0, 0, W, H); ctx.clip();
     ctx.fillStyle = css(COL.bg); ctx.fillRect(0, 0, W, H);
     const ev = this.ev, p = ev.dur ? Math.min(1, this.evT / ev.dur) : 1;
-    this.sets = { fr: new Set(ev.frontier), ex: new Set(ev.explored), path: new Set(ev.path) };
+    let ex = ev.explored;
+    if (this.isDLS) {                     // DLS: "đã xong" = các nút mà lời gọi của nó đã trả về
+      ex = [];
+      for (let e = 0; e < ev.tn; e++) { const n = this.rec.nodes[e]; if (n.retAt !== null && n.retAt <= this.evI) ex.push(e); }
+    }
+    this.sets = { fr: new Set(ev.frontier), ex: new Set(ex), path: new Set(ev.path) };
     this.drawCode(ev); this.drawTable(ev, p);
     this.view.drawMain(ev, p, this);
-    this.drawQueue(ev, p); this.drawExplored(ev); this.drawControls(); this.drawHeader(ev);
+    if (this.isDLS) { this.drawStack(ev); this.drawCutoffs(ev); } else { this.drawQueue(ev, p); this.drawExplored(ev); }
+    this.drawControls(); this.drawHeader(ev);
     if (this.toast[1] > 0) {
       const L = this.view.layout, a = Math.min(1, this.toast[1] / 0.5), x = L.tab.x + 12, w = L.tab.w - 24, y = L.tab.y + L.tab.h - 46;
       fillRR(x, y, w, 34, 17, "rgb(60,40,18)"); strokeRR(x, y, w, 34, 17, css(COL.orange), 2);
@@ -368,8 +431,10 @@ const E = {
     const acc = this.acc, al = this.algos[this.algo];
     T(al.full, 16, 8, { s: 28, b: 1, c: acc });
     T(this.view.subtitle(this), 18, 50, { s: 15, c: COL.muted });
-    const chips = [["Đã mở", ev.explored.length, COL.orange], ["Frontier", ev.frontier.length, COL.blue], ["Nút sinh ra", ev.tn, COL.cyan],
-      this.hasCost ? ["Chi phí g", ev.nodeCost, COL.gold] : ["Độ sâu", ev.nodeDepth, COL.gold]];
+    const chips = this.isDLS
+      ? [["Đã thăm", ev.nv, COL.orange], ["Cutoff", ev.nc, COL.red], ["Nút sinh ra", ev.tn, COL.cyan], ["Độ sâu", ev.nodeDepth, COL.gold]]
+      : [["Đã mở", ev.explored.length, COL.orange], ["Frontier", ev.frontier.length, COL.blue], ["Nút sinh ra", ev.tn, COL.cyan],
+        this.hasCost ? ["Chi phí g", ev.nodeCost, COL.gold] : ["Độ sâu", ev.nodeDepth, COL.gold]];
     let x = W - 16;
     for (const [name, val, col] of chips.slice().reverse()) {
       const w = Math.max(tw(name, 13), 36) + 26;
@@ -385,6 +450,11 @@ const E = {
     for (const k of this.keys) {
       const r = this.swRects[k], on = k === this.algo, a = this.algos[k];
       const c = on ? [10, 22, 30] : inRect(mouse, r) ? COL.text : COL.muted;
+      if (sw.tight) {
+        T(a.name, r.x + 12, r.y + 17, { s: 20, b: 1, c, v: "middle" });
+        T(a.l1, r.x + 12, r.y + 38, { s: 12, b: 1, c, v: "middle" });
+        continue;
+      }
       T(a.name, r.x + sw.nameX, r.y + 26, { s: sw.nameS, b: 1, c, v: "middle" });
       T(a.l1, r.x + sw.lx, r.y + 17, { s: 13, b: 1, c, v: "middle" }); T(a.l2, r.x + sw.lx, r.y + 35, { s: sw.l2S, c, v: "middle" });
     }
@@ -402,7 +472,7 @@ const E = {
 
   drawCode(ev) {
     const L = this.view.layout, r = L.code, acc = this.acc, al = this.algos[this.algo], fs = this.codeSize(al);
-    panel(r, `mã nguồn  ${al.name}(problem)`, acc);
+    panel(r, `mã nguồn  ${al.sig || al.name + "(problem)"}`, acc);
     strokeRR(r.x, r.y, r.w, r.h, 14, css(shade(acc, 0.6)), 2);
     fillRR(r.x + 8, this.barY, r.w - 16, L.lh, 6, "rgb(24,32,52)");
     fillRR(r.x + 8, this.barY, r.w - 16, L.lh, 6, css(acc, 0.16));
@@ -426,6 +496,7 @@ const E = {
   cellStyle(eid, ev, pulse) {
     if (this.sets.path.has(eid)) return [COL.gold, 3, 1];
     if (eid === ev.nodeEid) return [mixc(COL.orange, [255, 240, 200], pulse * 0.6), 3, 1];
+    if (this.isDLS && this.sets.ex.has(eid) && this.rec.nodes[eid].ret === "limit") return [COL.red, 2, 0.55];
     if (this.sets.ex.has(eid)) return [[70, 82, 112], 1, 0.55];
     if (this.sets.fr.has(eid)) return [COL.blue, 2, 1];
     return [[70, 82, 112], 1, 1];
@@ -433,7 +504,7 @@ const E = {
 
   drawTable(ev, p) {
     const L = this.view.layout, TAB = L.tab, cw = L.cell.w, ch = L.cell.h, V = this.view;
-    panel(TAB, V.tableTitle, COL.gold);
+    panel(TAB, this.isDLS && V.tableTitleLimited ? V.tableTitleLimited : V.tableTitle, COL.gold);
     const vx = TAB.x + 6, vy = TAB.y + 36, vw = TAB.w - 12, vh = TAB.h - 44, oy = vy - this.scroll;
     ctx.save(); ctx.beginPath(); ctx.rect(vx, vy, vw, vh); ctx.clip();
     for (const [d, y, n] of this.theads) {
@@ -453,7 +524,7 @@ const E = {
       if (e === ev.nodeEid) strokeRR(r.x - 5, r.y - 5, r.w + 10, r.h + 10, 10, css(shade(COL.orange, 0.45)), 2);
       if (e === ev.match) col = COL.red;
       strokeRR(r.x - 1, r.y - 1, r.w + 2, r.h + 2, 8, css(col), bw);
-      this.costBadge(r, nodes[e].cost, al);
+      this.costBadge(r, this.badgeOf(nodes[e]), al);
     }
     const ne = ev.nodeEid;
     if (ne !== null && this.animTab.has(ne) && this.animTab.has(nodes[ne].parent)) {
@@ -483,14 +554,16 @@ const E = {
       const yy = y + k * rowH, col = this.lamps[k];
       circle(r.x + 26, yy + rowH / 2 - 3, lampR + 3, css(shade(col, 0.4))); circle(r.x + 26, yy + rowH / 2 - 3, lampR, css(col));
       T(label, r.x + 46, yy + 3, { s: fs, f: "m" });
-      const g = ev.gate[k];
-      T(g === null ? "?" : g ? "CÓ" : "KHÔNG", r.x + r.w - 18, yy + 1, { s: fs + 2, b: 1, c: col, a: "right" });
+      const g = ev.gate[k], yes = this.isDLS ? "ĐÚNG" : "CÓ", no = this.isDLS ? "SAI" : "KHÔNG";
+      T(g === null ? "?" : g ? yes : no, r.x + r.w - 18, yy + 1, { s: fs + 2, b: 1, c: col, a: "right" });
     });
     const vb = ev.verdict;
     if (vb) {
       const queued = this.isStack ? "Vào ngăn xếp" : this.isPriority ? "Vào hàng đợi ưu tiên" : "Vào hàng đợi";
-      const msg = { ok: "Nút mới → xét tiếp", dup: "Trùng → BỎ", goal: "ĐÍCH!", queued, replace: "Rẻ hơn → thay nút cũ" }[vb];
-      const col = { ok: COL.green, dup: COL.red, goal: COL.gold, queued: COL.green, replace: COL.gold }[vb];
+      const msg = { ok: "Nút mới → xét tiếp", dup: "Trùng → BỎ", goal: "ĐÍCH!", queued, replace: "Rẻ hơn → thay nút cũ",
+        limit: "Hết giới hạn → cutoff", call: "Gọi đệ quy xuống nút con", cutoff: "Nhánh con: cutoff",
+        failure: "Nhánh con: failure", found: "Có lời giải → trả lên" }[vb];
+      const col = this.verdictColor(vb);
       const e = 1 - Math.pow(1 - Math.min(1, this.bannerAge / 0.3), 3), w = bw * (0.6 + 0.4 * e), cx = r.x + r.w / 2, yy = y + bdy;
       fillRR(cx - w / 2, yy, w, bh, bh / 2, css(shade(col, 0.28))); strokeRR(cx - w / 2, yy, w, bh, bh / 2, css(col), 2);
       T(msg, cx, yy + bh / 2, { s: bh > 30 ? 17 : 15, b: 1, c: col, a: "center", v: "middle", al: e });
@@ -518,7 +591,7 @@ const E = {
     const nodes = this.rec.nodes;
     for (const [e, a] of [...this.animQ].sort((u, v) => u[1][4] - v[1][4])) {
       const r = this.view.drawCard(nodes[e].state, a[0], a[1], cw, ch, a[2], a[3]);
-      if (!a[4]) { strokeRR(r.x - 1, r.y - 1, r.w + 2, r.h + 2, 8, css(e === ev.match ? COL.red : COL.blue), e === ev.match ? 3 : 2); this.costBadge(r, nodes[e].cost, a[3]); }
+      if (!a[4]) { strokeRR(r.x - 1, r.y - 1, r.w + 2, r.h + 2, 8, css(e === ev.match ? COL.red : COL.blue), e === ev.match ? 3 : 2); this.costBadge(r, this.badgeOf(nodes[e]), a[3]); }
     }
     if (ev.kind === "scan" && ev.frontier.length) {
       const fr = ev.frontier, lim = ev.scanMatch !== null && fr.includes(ev.scanMatch) ? fr.indexOf(ev.scanMatch) : fr.length - 1;
@@ -549,6 +622,51 @@ const E = {
     ctx.restore();
   },
 
+  /* DLS: khung CALL STACK (ngăn xếp lời gọi đệ quy, đáy = nút gốc) + nút chỉnh giới hạn độ sâu. */
+  drawStack(ev) {
+    const L = this.view.layout, qy = L.qy, acc = this.acc, QX = L.qx, QP = L.qp, QMAX = this.qmax(), cw = L.qcard.w, ch = L.qcard.h;
+    const rect = { x: 12, y: qy, w: W - 24, h: 100 }, al = this.algos[this.algo], st = ev.frontier;
+    panel(rect); strokeRR(rect.x, rect.y, rect.w, rect.h, 14, css(shade(acc, 0.6)), 2);
+    T("CALL STACK", 26, qy + 18, { s: 15, b: 1, c: acc }); T("ngăn xếp lời gọi", 26, qy + 40, { s: 13, c: COL.muted });
+    T(`${st.length} lời gọi`, 26, qy + 62, { s: 13, c: COL.muted });
+    const bx = QX - 8, by = qy + 28, bw = QMAX * QP + 2, bh = 64, hidden = Math.max(0, st.length - QMAX);
+    fillRR(bx, by, bw, bh, 10, "rgb(14,20,34)");
+    T("ĐÁY: nút gốc" + (hidden ? `  (+${hidden} ẩn)` : ""), bx + 4, qy + 8, { s: 12, b: 1, c: COL.muted });
+    T("ĐỈNH: lời gọi đang chạy", bx + bw - 4, qy + 8, { s: 12, b: 1, c: COL.green, a: "right" });
+    ctx.save(); ctx.beginPath(); ctx.rect(bx + 2, by - 8, bw - 4, bh + 12); ctx.clip();
+    const nodes = this.rec.nodes;
+    for (const [e, a] of [...this.animQ].sort((u, v) => u[1][4] - v[1][4])) {
+      const r = this.view.drawCard(nodes[e].state, a[0], a[1], cw, ch, a[2], a[3]);
+      if (!a[4]) { const top = e === ev.nodeEid; strokeRR(r.x - 1, r.y - 1, r.w + 2, r.h + 2, 8, css(top ? COL.orange : COL.blue), top ? 3 : 2); this.costBadge(r, nodes[e].limit, a[3]); }
+    }
+    ctx.restore();
+    if (!st.length) T(ev.kind === "done" ? "trống: DLS đã trả về kết quả" : "trống: chưa gọi recursive_dls", bx + bw / 2, by + bh / 2, { s: 14, c: COL.muted, a: "center", v: "middle" });
+    // ----- giới hạn độ sâu -----
+    const lx = this.limitX(), last = this.evI >= this.events.length - 1;
+    line(lx - 22, qy + 14, lx - 22, qy + 86, css(COL.panelL));
+    T("GIỚI HẠN ĐỘ SÂU", lx, qy + 12, { s: 13, b: 1, c: acc }); T("phím [  ]", W - 26, qy + 13, { s: 12, c: COL.muted, a: "right" });
+    T(`limit = ${this.limit}`, lx + 100, qy + 62, { s: 20, b: 1, c: COL.text, a: "center", v: "middle" });
+    const res = this.rec.result, rc = { found: COL.gold, cutoff: COL.orange, failure: COL.red }[res] || COL.muted;
+    T(last ? "kết quả" : "tối đa", lx + 216, qy + 44, { s: 12, c: COL.muted });
+    T(last ? { found: "lời giải", cutoff: "\"cutoff\"", failure: "\"failure\"" }[res] : String(al.maxDepth), lx + 216, qy + 60, { s: 16, b: 1, c: last ? rc : COL.muted });
+  },
+
+  /* DLS: khung CUTOFF, các nút bị cắt vì hết giới hạn (limit == 0), thay cho EXPLORED. */
+  drawCutoffs(ev) {
+    const L = this.view.layout, ey = L.ey, rect = { x: 12, y: ey, w: W - 24, h: 72 };
+    panel(rect);
+    T("CUTOFF", 26, ey + 10, { s: 15, b: 1, c: COL.red }); T("bị cắt: limit = 0", 26, ey + 31, { s: 13, c: COL.muted });
+    T(`${ev.nc} nút`, 26, ey + 49, { s: 13, c: COL.muted });
+    ctx.save(); ctx.beginPath(); ctx.rect(L.qx - 8, ey + 4, W - L.qx - 12, 64); ctx.clip();
+    const nodes = this.rec.nodes;
+    for (const [e, a] of this.animE) {
+      const r = this.view.drawCard(nodes[e].state, a[0], a[1], L.ecard.w, L.ecard.h, a[2], a[3] * 0.9);
+      strokeRR(r.x, r.y, r.w, r.h, 6, css(shade(COL.red, 0.75)), 2);
+    }
+    ctx.restore();
+    if (!ev.nc) T("chưa có nút nào bị cắt", L.qx, ey + 36, { s: 14, c: COL.muted, v: "middle" });
+  },
+
   drawControls() {
     const L = this.view.layout, acc = this.acc, last = this.events.length - 1, by = L.barY;
     fillRR(12, by, W - 24, 6, 3, css(COL.panelL));
@@ -574,8 +692,8 @@ const E = {
   keyDown(e) {
     const V = this.view;
     if (V.editor.active) { V.editor.key(e, this); return; }
-    const k = e.key, map = Object.assign({ " ": "play", ArrowRight: "next", ArrowLeft: "back", n: "node", r: "reset", ArrowUp: "fast", ArrowDown: "slow", g: "rand", t: "edit", 1: "p0", 2: "p1", 3: "p2", 4: "p3" }, V.keys || {});
-    this.keys.forEach(a => { map[this.algos[a].name[0].toLowerCase()] = "alg_" + a; });
+    const k = e.key, map = Object.assign({ " ": "play", ArrowRight: "next", ArrowLeft: "back", n: "node", r: "reset", ArrowUp: "fast", ArrowDown: "slow", g: "rand", t: "edit", 1: "p0", 2: "p1", 3: "p2", 4: "p3", "[": "lim_dec", "]": "lim_inc" }, V.keys || {});
+    this.keys.forEach(a => { map[this.algos[a].hotkey || this.algos[a].name[0].toLowerCase()] = "alg_" + a; });
     if (map[k]) { e.preventDefault(); this.press(map[k]); }
   },
 };

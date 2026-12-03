@@ -25,6 +25,13 @@ PRESETS = [
 ]
 DEFAULT_PRESET = 0
 
+# Bài mẫu riêng cho DLS(problem, limit): (nhãn, trạng thái đầu, trạng thái đích, giới hạn độ sâu limit).
+DLS_PRESETS = [
+    ("2 phòng", INITIAL_STATE, GOAL_STATE, 3),
+    ("3 phòng", ("A", "D", "C", "D"), ("C", "C", "C", "C"), 4),
+    ("4 phòng", ("B", "C", "D", "D", "C"), ("C", "C", "C", "C", "C"), 3),
+]
+
 
 # =====================================================================
 # 2. HÀNH ĐỘNG

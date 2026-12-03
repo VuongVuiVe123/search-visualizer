@@ -19,15 +19,16 @@ core/                    ① THUẬT TOÁN (không có giao diện)
     bfs.py               def BFS(problem)
     ucs.py               def UCS(problem), find_in_frontier
     dls.py               def DLS(problem, limit), recursive_dls (đệ quy, có giới hạn độ sâu)
-    __init__.py          ALGORITHMS = danh sách thuật toán (DLS để riêng vì cần thêm tham số limit)
+    __init__.py          ALGORITHMS = danh sách thuật toán; LIMITED_ALGORITHMS = DLS (cần thêm tham số limit)
 
 problems/                ② BÀI TOÁN
-  puzzle8.py             trạng thái đầu / đích / bài mẫu, find_blank, actions_8puzzle, result_8puzzle, step_cost_8puzzle
+  puzzle8.py             trạng thái đầu / đích / bài mẫu (DLS_PRESETS kèm giới hạn), find_blank, actions_8puzzle, result_8puzzle, step_cost_8puzzle
   vacuum.py              trạng thái đầu / đích / bài mẫu, actions_vacuum, result_vacuum, chi_so_phong, step_cost_vacuum
   __init__.py            PROBLEMS = danh sách bài toán
 
 tracing/                 ③ CẦU NỐI thuật toán ↔ giao diện (không chứa thuật toán)
   tracer.py              chạy hàm DFS/BFS thật, ghi lại từng dòng code + frontier / explored
+  dls_tracer.py          như tracer.py cho DLS đệ quy: ghi từng lời gọi, ngăn xếp lời gọi, các nút bị cắt
   narration.py           lời thuyết minh tiếng Việt cho từng dòng code
   algorithm_info.py      tên, màu, giới hạn số nút của từng thuật toán
   stats.py               đếm nhanh số bước / số nút, tạo bài ngẫu nhiên
@@ -35,6 +36,7 @@ tracing/                 ③ CẦU NỐI thuật toán ↔ giao diện (không c
 
 web/                     ④ GIAO DIỆN WEB (chỉ vẽ)
   shared/engine.js       khung chung: code sáng dòng, bảng node, frontier, explored, nút điều khiển
+                         (DLS: khung CALL STACK + nút giới hạn độ sâu − / +, khung CUTOFF)
   puzzle8/               trang + view.js (vẽ bàn cờ 3x3)
   vacuum/                trang + view.js (vẽ ngôi nhà isometric)
   manifest.json          danh sách tệp Python trình duyệt cần nạp
@@ -75,6 +77,9 @@ Quy tắc: tầng sau chỉ được dùng tầng trước. `core/` không biế
 | Lời giải thích hiện dưới khung code | `tracing/narration.py` | `caption` |
 | Tên, màu, giới hạn số nút của thuật toán | `tracing/algorithm_info.py` | `ALGORITHM_INFO` |
 | Cách giao diện biết dòng nào đang chạy | `tracing/tracer.py` | `Recording` |
+| Ghi từng dòng của DLS đệ quy (bản web) | `tracing/dls_tracer.py` | `DLSRecording` |
+| Lời thuyết minh DLS (bản web) | `tracing/narration.py` | `dls_caption` |
+| Bài mẫu DLS kèm giới hạn (bản web) | `problems/<bài>.py` | `DLS_PRESETS` |
 | Vẽ bàn cờ 8-puzzle | `web/puzzle8/view.js`, `desktop/8puzzle_ucs.py` (mục 2.4) | `BigBoard`, `drawMiniBoard` / `blit_board` |
 | Vẽ ngôi nhà, robot | `web/vacuum/view.js`, `desktop/vacuum_ucs.py` (mục 2.4) | `Scene`, `drawRobot` / `draw_robot` |
 | Bản desktop UCS: hàm UCS, Node, hàng đợi ưu tiên | `desktop/8puzzle_ucs.py` mục 1.1 | `UCS`, `Node`, `push`, `pop` |

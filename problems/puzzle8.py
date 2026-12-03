@@ -45,6 +45,14 @@ PRESETS = {
 }
 DEFAULT_PRESET = 1   # bài mẫu được mở sẵn khi vào trang (đếm từ 0)
 
+# Bài mẫu riêng cho DLS(problem, limit): (nhãn, trạng thái đầu, trạng thái đích, giới hạn độ sâu limit).
+# DLS sinh số nút tăng theo cấp số nhân với limit nên chỉ dùng bài nông.
+DLS_PRESETS = [
+    ("độ sâu 2", INITIAL_STATE, GOAL_STATE, 2),
+    ("độ sâu 3", ((1, 2, 3), (0, 4, 6), (7, 5, 8)), GOAL_STATE, 3),
+    ("độ sâu 4", ((0, 2, 3), (1, 4, 6), (7, 5, 8)), GOAL_STATE, 4),
+]
+
 
 # =====================================================================
 # 2. HÀNH ĐỘNG: ô trống có thể đi Lên / Xuống / Trái / Phải (nếu không chạm mép)

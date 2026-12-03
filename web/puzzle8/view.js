@@ -74,6 +74,7 @@ const View = {
     cell: { w: 50, h: 50, gap: 6 },
   },
   tableTitle: "bảng trạng thái theo độ sâu  (mỗi ô = một nút)",
+  tableTitleLimited: "bảng node theo độ sâu  (số ở góc = limit còn lại)",
   nodeBoard: new BigBoard(1032 + 356 / 2 - 66, 92 + 56),
   childBoard: new BigBoard(1032 + 356 / 2 - 66, 92 + 56 + 132 + 68),
   lastChildKey: null, replay: null,
@@ -138,7 +139,8 @@ const View = {
     const r = { x: 1032, y: 92, w: 356, h: 540 }, nb = this.nodeBoard, cb = this.childBoard, vb = ev.verdict;
     panel(r, "nút đang xét", COL.orange);
     T("node", nb.x - 2, nb.y - 20, { s: 15, b: 1, c: COL.orange });
-    T(E.hasCost ? `g = ${ev.nodeCost}` : `độ sâu ${ev.nodeDepth}`, nb.x + nb.size + 2, nb.y - 19, { s: 14, c: E.hasCost ? COL.gold : COL.muted, a: "right" });
+    const [tag, tagCol] = E.nodeTag(ev);
+    T(tag, nb.x + nb.size + 2, nb.y - 19, { s: 14, c: tagCol, a: "right" });
     nb.draw(COL.orange);
     if (ev.act) {
       const cx = r.x + r.w / 2, y = nb.y + nb.size + 12;
@@ -146,11 +148,11 @@ const View = {
       const g = { "Lên": "↑", "Xuống": "↓", "Trái": "←", "Phải": "→" }[ev.act];
       T(`${g}  ${ev.act}`, cx, y + 15, { s: 18, b: 1, c: E.acc, a: "center", v: "middle" });
     }
-    const border = { null: COL.cyan, ok: COL.green, dup: COL.red, goal: COL.gold, queued: COL.green, replace: COL.gold }[vb];
+    const border = E.verdictColor(vb), ctag = E.childTag(ev);
     T("child", cb.x - 2, cb.y - 20, { s: 15, b: 1, c: border });
-    if (E.hasCost && ev.child) T(`g = ${ev.child.cost}`, cb.x + cb.size + 2, cb.y - 19, { s: 14, c: COL.gold, a: "right" });
+    if (ctag) T(ctag, cb.x + cb.size + 2, cb.y - 19, { s: 14, c: COL.gold, a: "right" });
     cb.draw(border, cb.alpha);
-    if (vb === "dup" && ev.child) { ctx.fillStyle = `rgba(255,98,112,${0.27 * (0.5 + 0.5 * Math.sin(p * 12))})`; ctx.fillRect(cb.x, cb.y, cb.size, cb.size); }
+    if (E.isRejected(vb) && ev.child) { ctx.fillStyle = `rgba(255,98,112,${0.27 * (0.5 + 0.5 * Math.sin(p * 12))})`; ctx.fillRect(cb.x, cb.y, cb.size, cb.size); }
     E.drawVerdict(r, cb.y + cb.size + 12, ev);
   },
 
@@ -192,8 +194,10 @@ const View = {
       const ed = this.ed, al = E.algos[E.algo], nm = al.name;
       if (!PY.solvable("puzzle8", grid(ed.init), grid(ed.goal))) { ed.ok = false; ed.col = COL.red; ed.msg = "Không giải được: hai bàn cờ khác tính chẵn lẻ. Hãy đổi chỗ thêm một cặp ô."; return; }
       const st = E.quick(grid(ed.init), grid(ed.goal));
-      if (!st) { ed.ok = false; ed.col = COL.orange; ed.msg = `Giải được nhưng quá lớn: ${nm} phải mở hơn ${al.limit} nút, khó theo dõi. Hãy đặt gần đích hơn.`; }
+      const big = E.isDLS ? `cần giới hạn quá ${al.maxDepth} hoặc phải sinh hơn ${al.limit} nút` : `phải mở hơn ${al.limit} nút`;
+      if (!st) { ed.ok = false; ed.col = COL.orange; ed.msg = `Giải được nhưng quá lớn: ${nm} ${big}, khó theo dõi. Hãy đặt gần đích hơn.`; }
       else if (st[0] === 0) { ed.ok = true; ed.col = COL.green; ed.msg = "Trạng thái đầu đã bằng đích: 0 bước."; }
+      else if (E.isDLS) { ed.ok = true; ed.col = COL.green; ed.msg = `DLS tìm được lời giải ${st[0]} bước với giới hạn limit = ${st[2]}, sinh ${st[1]} nút.`; }
       else { ed.ok = true; ed.col = COL.green; ed.msg = `${nm} tìm được lời giải ${st[0]} bước, mở ${st[1]} nút.`; }
     },
     press(key, E) {
