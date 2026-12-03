@@ -93,12 +93,15 @@ async function loadPython(base, setStatus) {
   setStatus("Đang tải Python (Pyodide)…");
   const py = await loadPyodide();
   setStatus("Đang nạp mã Python…");
-  const files = await (await fetch(base + "web/manifest.json")).json();
+  const nc = { cache: "no-cache" };           // luôn hỏi lại máy chủ: tránh lẫn tệp Python cũ (cache) với tệp mới
+  const files = await (await fetch(base + "web/manifest.json", nc)).json();
   py.FS.mkdirTree("/py");
   for (const f of files) {
     const dir = f.includes("/") ? f.slice(0, f.lastIndexOf("/")) : "";
     if (dir) py.FS.mkdirTree("/py/" + dir);
-    py.FS.writeFile("/py/" + f, await (await fetch(base + f)).text());
+    const res = await fetch(base + f, nc);
+    if (!res.ok) throw new Error(`không tải được ${f} (HTTP ${res.status})`);
+    py.FS.writeFile("/py/" + f, await res.text());
   }
   py.runPython("import sys\nsys.path.insert(0, '/py')");
   const api = py.pyimport("tracing.api");
