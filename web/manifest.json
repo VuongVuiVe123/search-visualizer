@@ -8,6 +8,7 @@
   "core/algorithms/bfs.py",
   "core/algorithms/dfs.py",
   "core/algorithms/ucs.py",
+  "core/algorithms/dls.py",
   "problems/__init__.py",
   "problems/puzzle8.py",
   "problems/vacuum.py",
