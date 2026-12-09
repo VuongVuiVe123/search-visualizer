@@ -1,6 +1,6 @@
 # Search Visualizer
 
-Trực quan hóa thuật toán tìm kiếm (BFS, DFS, UCS, DLS) trên hai bài toán: **8-puzzle** và **robot hút bụi nhiều phòng**.
+Trực quan hóa thuật toán tìm kiếm (BFS, DFS, UCS, DLS, IDS, Greedy, A*) trên hai bài toán: **8-puzzle** và **robot hút bụi nhiều phòng**.
 Mỗi dòng code đang chạy sáng lên và hiện đúng thứ nó làm trên hình (frontier, explored, bảng node).
 
 Thuật toán viết gọn trong `core/` (`Node`, `child_node`, `solution`, `Stack`/`push`/`pop`, `Problem`, `DFS(problem)`);
@@ -14,11 +14,15 @@ core/                    ① THUẬT TOÁN (không có giao diện)
   problem.py             Problem (có step_cost), is_goal
   data_structures.py     Stack / push / pop (DFS), Queue / enqueue / dequeue (BFS), is_empty
   priority_queue.py      PriorityQueue / push / pop theo chi phí g (UCS)
+  best_first.py          PriorityQueue / push / pop theo node.priority, h_value, find_in_frontier (Greedy, A*)
   algorithms/
     dfs.py               def DFS(problem)
     bfs.py               def BFS(problem)
     ucs.py               def UCS(problem), find_in_frontier
     dls.py               def DLS(problem, limit), recursive_dls (đệ quy, có giới hạn độ sâu)
+    ids.py               def IDS(problem), DLS, Recursive_DLS (sâu dần: giới hạn 0, 1, 2, ...)
+    greedy.py            def GREEDY_BEST_FIRST_SEARCH(problem) (ưu tiên theo h)
+    astar.py             def A_STAR_SEARCH(problem) (ưu tiên theo f = g + h)
     __init__.py          ALGORITHMS = danh sách thuật toán; LIMITED_ALGORITHMS = DLS (cần thêm tham số limit)
 
 problems/                ② BÀI TOÁN
@@ -29,6 +33,7 @@ problems/                ② BÀI TOÁN
 tracing/                 ③ CẦU NỐI thuật toán ↔ giao diện (không chứa thuật toán)
   tracer.py              chạy hàm DFS/BFS thật, ghi lại từng dòng code + frontier / explored
   dls_tracer.py          như tracer.py cho DLS đệ quy: ghi từng lời gọi, ngăn xếp lời gọi, các nút bị cắt
+  ids_tracer.py          như dls_tracer.py cho IDS: thêm vòng lặp depth, mỗi vòng dựng lại cây từ nút gốc
   narration.py           lời thuyết minh tiếng Việt cho từng dòng code
   algorithm_info.py      tên, màu, giới hạn số nút của từng thuật toán
   stats.py               đếm nhanh số bước / số nút, tạo bài ngẫu nhiên
@@ -45,6 +50,8 @@ desktop/                 ④ GIAO DIỆN PYGAME (chạy local, dùng để nộp
   vacuum_ucs.py          UCS cho robot hút bụi: cùng cách chia
   8puzzle_dls.py         DLS cho 8-puzzle: MỘT TỆP tự chứa, cùng cách chia PHẦN 1 LOGIC / PHẦN 2 GIAO DIỆN
   vacuum_dls.py          DLS cho robot hút bụi: cùng cách chia
+  8puzzle_ids_greedy_astar.py  IDS + Greedy + A* cho 8-puzzle trong MỘT TỆP tự chứa (đổi thuật toán bằng tab / phím Tab)
+  vacuum_ids_greedy_astar.py   IDS + Greedy + A* cho robot hút bụi (chi phí như notebook: Suck 2, Left/Right 1)
   8puzzle_pygame.py      bản BFS / DFS / UCS dùng chung core/ problems/ tracing/ (một tệp, vừa vẽ vừa điều khiển)
   vacuum_pygame.py       như trên, cho robot hút bụi
 
@@ -92,6 +99,10 @@ Quy tắc: tầng sau chỉ được dùng tầng trước. `core/` không biế
 | Bản desktop DLS: ghi từng dòng, cả các lần gọi đệ quy | mục 1.3 | `Recorder`, `quick`, `shallowest` |
 | Bản desktop DLS: đổi giới hạn, nạp bài, kiểm tra bài tự đặt | mục 1.4 | `DLSSession`, `change_limit`, `Puzzle8Editor` |
 | Bản desktop DLS: mọi thứ để vẽ (CALL STACK, CUTOFF, nút Giới hạn − +) | PHẦN 2 | `DLSScreen`, `Puzzle8Screen`, `VacuumScreen` |
+| Hàm IDS / Greedy / A* | `core/algorithms/ids.py`, `greedy.py`, `astar.py` | `def IDS`, `def GREEDY_BEST_FIRST_SEARCH`, `def A_STAR_SEARCH` |
+| Heuristic h của từng bài | `problems/puzzle8.py`, `problems/vacuum.py` | `h_8puzzle`, `h_vacuum` |
+| Bản desktop IDS / Greedy / A*: thuật toán, bài mẫu từng thuật toán | `desktop/8puzzle_ids_greedy_astar.py` (robot: `vacuum_ids_greedy_astar.py`) | `IDS`, `A_STAR_SEARCH`, `PRESETS` |
+| Bản desktop IDS / Greedy / A*: ghi từng dòng, đổi thuật toán | cùng tệp | `IDSRecorder`, `BestFirstRecorder`, `SearchSession.set_algo` |
 
 ## Chạy thử
 
@@ -103,6 +114,8 @@ python run_console.py bfs puzzle8    # BFS, 8-puzzle
 python run_console.py ucs puzzle8    # UCS, 8-puzzle (in thêm chi phí g)
 python run_console.py dls puzzle8    # DLS, chạy lần lượt giới hạn 1 và 2 (cutoff rồi tìm thấy)
 python run_console.py dls vacuum 3   # DLS, giới hạn độ sâu 3
+python run_console.py ids puzzle8    # IDS, 8-puzzle
+python run_console.py astar puzzle8  # A*, 8-puzzle (in thêm chi phí g); greedy: Greedy Best-First
 ```
 
 Phím tắt trong app: B / D / U chọn BFS / DFS / UCS.

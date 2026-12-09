@@ -4,11 +4,15 @@
   "core/problem.py",
   "core/data_structures.py",
   "core/priority_queue.py",
+  "core/best_first.py",
   "core/algorithms/__init__.py",
   "core/algorithms/bfs.py",
   "core/algorithms/dfs.py",
   "core/algorithms/ucs.py",
   "core/algorithms/dls.py",
+  "core/algorithms/ids.py",
+  "core/algorithms/greedy.py",
+  "core/algorithms/astar.py",
   "problems/__init__.py",
   "problems/puzzle8.py",
   "problems/vacuum.py",
@@ -17,6 +21,7 @@
   "tracing/narration.py",
   "tracing/tracer.py",
   "tracing/dls_tracer.py",
+  "tracing/ids_tracer.py",
   "tracing/stats.py",
   "tracing/api.py"
 ]

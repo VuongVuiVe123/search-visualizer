@@ -194,9 +194,11 @@ const View = {
       const ed = this.ed, al = E.algos[E.algo], nm = al.name;
       if (!PY.solvable("puzzle8", grid(ed.init), grid(ed.goal))) { ed.ok = false; ed.col = COL.red; ed.msg = "Không giải được: hai bàn cờ khác tính chẵn lẻ. Hãy đổi chỗ thêm một cặp ô."; return; }
       const st = E.quick(grid(ed.init), grid(ed.goal));
-      const big = E.isDLS ? `cần giới hạn quá ${al.maxDepth} hoặc phải sinh hơn ${al.limit} nút` : `phải mở hơn ${al.limit} nút`;
+      const big = E.isIDS ? `cần lời giải sâu hơn ${al.maxDepth} bước hoặc phải sinh hơn ${al.limit} nút`
+        : E.isDLS ? `cần giới hạn quá ${al.maxDepth} hoặc phải sinh hơn ${al.limit} nút` : `phải mở hơn ${al.limit} nút`;
       if (!st) { ed.ok = false; ed.col = COL.orange; ed.msg = `Giải được nhưng quá lớn: ${nm} ${big}, khó theo dõi. Hãy đặt gần đích hơn.`; }
       else if (st[0] === 0) { ed.ok = true; ed.col = COL.green; ed.msg = "Trạng thái đầu đã bằng đích: 0 bước."; }
+      else if (E.isIDS) { ed.ok = true; ed.col = COL.green; ed.msg = `IDS tìm được lời giải ${st[0]} bước ở vòng depth = ${st[2]}, sinh ${st[1]} nút qua mọi vòng.`; }
       else if (E.isDLS) { ed.ok = true; ed.col = COL.green; ed.msg = `DLS tìm được lời giải ${st[0]} bước với giới hạn limit = ${st[2]}, sinh ${st[1]} nút.`; }
       else { ed.ok = true; ed.col = COL.green; ed.msg = `${nm} tìm được lời giải ${st[0]} bước, mở ${st[1]} nút.`; }
     },

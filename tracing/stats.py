@@ -1,10 +1,10 @@
 """Chạy nhanh thuật toán (không ghi từng dòng) để đếm số bước và số nút phải mở,
 và tạo bài ngẫu nhiên vừa sức trình chiếu. Vẫn dùng đúng hàm trong core/algorithms/.
 """
-from core.algorithms import ALGORITHMS, LIMITED_ALGORITHMS
+from core.algorithms import ALGORITHMS, DEEPENING_ALGORITHMS, LIMITED_ALGORITHMS
 from core.problem import Problem
 from problems import PROBLEMS
-from tracing.algorithm_info import ALGORITHM_INFO, LIMITED_ALGORITHM_INFO
+from tracing.algorithm_info import ALGORITHM_INFO, DEEPENING_ALGORITHM_INFO, LIMITED_ALGORITHM_INFO
 
 
 class _TooBig(Exception):
@@ -26,7 +26,8 @@ def quick(algo_key, problem, limit=None):
             raise _TooBig
         return problem.actions(state)
 
-    counted = Problem(problem.initial_state, problem.goal_condition, counting_actions, problem.result)
+    counted = Problem(problem.initial_state, problem.goal_condition, counting_actions, problem.result,
+                      problem.step_cost, problem.heuristic)
     try:
         path = ALGORITHMS[algo_key](counted)
     except _TooBig:
@@ -64,7 +65,8 @@ def quick_limited(algo_key, problem, limit, cap=None):
             raise _TooBig
         return problem.result(state, action)
 
-    counted = Problem(problem.initial_state, problem.goal_condition, problem.actions, counting_result)
+    counted = Problem(problem.initial_state, problem.goal_condition, problem.actions, counting_result,
+                      problem.step_cost, problem.heuristic)
     try:
         r = LIMITED_ALGORITHMS[algo_key](counted, limit)
     except _TooBig:
@@ -113,3 +115,45 @@ def random_limited(problem_id, algo_key, goal_state=None, tries=200):
             return init, goal, best[2]
     _, init, goal, limit = pmod.DLS_PRESETS[0]
     return init, goal, limit
+
+
+# ---------------- IDS: gọi DLS với giới hạn 0, 1, 2, ... ----------------
+
+def quick_deepening(algo_key, problem, cap=None):
+    """Chạy IDS không ghi từng dòng. Trả về (số bước, số nút đã sinh qua mọi vòng, depth của vòng tìm thấy);
+    None nếu không có lời giải, phải sinh quá `cap` nút hoặc lời giải sâu hơn max_depth."""
+    info = DEEPENING_ALGORITHM_INFO[algo_key]
+    cap = cap or info["limit"]
+    made = 0
+
+    def counting_result(state, action):
+        nonlocal made
+        made += 1
+        if made >= cap:
+            raise _TooBig
+        return problem.result(state, action)
+
+    counted = Problem(problem.initial_state, problem.goal_condition, problem.actions, counting_result,
+                      problem.step_cost, problem.heuristic)
+    try:
+        r = DEEPENING_ALGORITHMS[algo_key](counted)
+    except _TooBig:
+        return None
+    if not isinstance(r, list) or len(r) - 1 > info["max_depth"]:
+        return None
+    steps = len(r) - 1
+    return steps, made + steps + 1, steps
+
+
+def random_deepening(problem_id, algo_key, goal_state=None, tries=200):
+    """Bài ngẫu nhiên cho IDS: xáo tới khi IDS giải được với số nút vừa sức theo dõi. Trả về (đầu, đích)."""
+    pmod = PROBLEMS[problem_id]
+    cap = DEEPENING_ALGORITHM_INFO[algo_key]["limit"] // 2
+    for _ in range(tries):
+        goal = tuple(goal_state) if goal_state is not None else pmod.random_goal()
+        init = pmod.scramble(goal)
+        best = quick_deepening(algo_key, pmod.make_problem(init, goal), cap)
+        if best is not None and best[0] >= 1:
+            return init, goal
+    _, init, goal = pmod.IDS_PRESETS[0]
+    return init, goal

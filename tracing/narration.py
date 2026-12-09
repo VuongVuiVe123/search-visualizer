@@ -30,10 +30,14 @@ ROLES = [
     ("compare",     r"^if n\.state == child\.state:$"),
     ("flag_true",   r"^in_frontier = True$"),
     ("check",       r"^if child\.state not in explored and not in_frontier:$"),
-    ("find_old",    r"^old = find_in_frontier\(frontier, child\.state\)$"),
-    ("check_old",   r"^if child\.state not in explored and old is None:$"),
+    ("root_prio",   r"^node\.priority = .+$"),
+    ("child_prio",  r"^child\.priority = .+$"),
+    ("find_old",    r"^(old|existing) = find_in_frontier\(frontier, child\.state\)$"),
+    ("check_old",   r"^if child\.state not in explored and (old|existing) is None:$"),
     ("better",      r"^elif old is not None and old\.path_cost > child\.path_cost:$"),
-    ("replace",     r"^frontier\.remove\(old\)$"),
+    ("has_old",     r"^elif existing is not None:$"),
+    ("better_prio", r"^if child\.priority < existing\.priority:$"),
+    ("replace",     r"^frontier\.remove\((old|existing)\)$"),
     ("goal_child",  r"^if is_goal\(problem, child\.state\):$"),
     ("return_child", r"^return solution\(child\)$"),
     ("add_child",   r"^\w+\(frontier, child\)$"),
@@ -56,6 +60,7 @@ DURATION = {
     "flag_false": 0.35, "compare": 0.6, "flag_true": 0.4, "check": 1.0, "goal_child": 0.5,
     "return_child": 2.0, "add_child": 0.95, "return_none": 1.0,
     "goal_take": 0.6, "return_take": 2.0, "check_old": 1.0, "better": 1.0, "replace": 0.8,
+    "root_prio": 0.9, "child_prio": 0.9, "has_old": 0.7, "better_prio": 1.0,
 }
 
 
@@ -76,6 +81,10 @@ def caption(role, c):
     ds = "ngăn xếp" if stack else ("hàng đợi ưu tiên" if prio else "hàng đợi")
     call = c["call"]        # tên hàm trên dòng đó, vd "push", "enqueue", "Stack"
 
+    if prio and c.get("prio_kind"):
+        text = _caption_heuristic(role, c, call)
+        if text is not None:
+            return text
     if prio:
         text = _caption_priority(role, c, call)
         if text is not None:
@@ -192,6 +201,65 @@ def _caption_priority(role, c, call):
     return None
 
 
+def _caption_heuristic(role, c, call):
+    """Lời thuyết minh riêng cho Greedy (frontier xếp theo h) và A* (frontier xếp theo f = g + h).
+    Trả về None thì dùng câu của UCS / câu chung."""
+    k, astar, name = c["prio_kind"], c["prio_kind"] == "f", c["algo_name"]
+    if role == "make_root":
+        return "node = Node(initial_state): tạo nút gốc, chi phí g = 0."
+    if role == "root_prio":
+        h = c["root_prio"]
+        if astar:
+            return f"node.priority = g + h = 0 + {h} = {h}: độ ưu tiên f của nút gốc (h ước lượng chi phí còn lại tới đích)."
+        return f"node.priority = h = {h}: Greedy chỉ dùng ước lượng h (khoảng cách còn lại tới đích) làm độ ưu tiên."
+    if role == "new_frontier":
+        return f"frontier = {call}(): tạo hàng đợi ưu tiên rỗng (nút có {k} nhỏ nhất luôn đứng đầu)."
+    if role == "add_root":
+        return f"{call}(frontier, node): đưa nút gốc ({k} = {c['root_prio']}) vào hàng đợi ưu tiên."
+    if role == "take":
+        return f"{call}(frontier): lấy nút ở ĐẦU hàng đợi, tức nút có {k} NHỎ NHẤT ({k} = {c['node_prio']}, g = {c['node_cost']})."
+    if role == "goal_take":
+        if c["is_goal"]:
+            if astar:
+                return "is_goal(problem, node.state): ĐÚNG! A* kiểm tra đích khi LẤY nút ra, nên đây là đường rẻ nhất."
+            return "is_goal(problem, node.state): ĐÚNG! Greedy đã tới đích (nhưng không đảm bảo là đường rẻ nhất)."
+        return "is_goal(problem, node.state)? Chưa phải đích → mở rộng nút này."
+    if role == "return_take":
+        acts = c["solution"]
+        lst = " → ".join(acts) if len(acts) <= 12 else " → ".join(acts[:10]) + " → …"
+        return f"return solution(node): {name} tìm được lời giải {len(acts)} bước, tổng chi phí g = {c['node_cost']}: " + lst
+    if role == "child_prio":
+        g, p = c["child_cost"], c["child_prio"]
+        if astar:
+            return f"child.priority = g + h = {g} + {p - g} = {p}: độ ưu tiên f của nút con."
+        return f"child.priority = h = {p}: ước lượng còn lại của nút con (Greedy bỏ qua g = {g})."
+    if role == "find_old":
+        if c["old_prio"] is None:
+            return "existing = find_in_frontier(...): trạng thái này KHÔNG có trong frontier → existing = None."
+        return f"existing = find_in_frontier(...): trạng thái này ĐANG chờ trong frontier với {k} = {c['old_prio']}."
+    if role == "check_old":
+        head = "if child.state not in explored and existing is None: "
+        if c["in_explored"]:
+            return head + "trạng thái này đã nằm trong explored → không thêm."
+        if c["old_prio"] is not None:
+            return head + "đã có trong frontier → sang dòng elif."
+        return head + "chưa mở, chưa có trong frontier → nút MỚI, đưa vào hàng đợi."
+    if role == "has_old":
+        if c["old_prio"] is None:
+            return "elif existing is not None? Không (trạng thái đã mở) → BỎ nút con."
+        return "elif existing is not None: ĐÚNG, có nút cũ cùng trạng thái → so sánh độ ưu tiên."
+    if role == "better_prio":
+        head = "if child.priority < existing.priority: "
+        if c["child_prio"] < c["old_prio"]:
+            return head + f"{k} mới {c['child_prio']} < {k} cũ {c['old_prio']} → nút mới tốt hơn, thay nút cũ."
+        return head + f"{k} mới {c['child_prio']} ≥ {k} cũ {c['old_prio']} → giữ nút cũ, BỎ nút con."
+    if role == "replace":
+        return f"frontier.remove(existing): xóa nút cũ ({k} = {c['old_prio']}) khỏi hàng đợi."
+    if role == "add_child":
+        return f"{call}(frontier, child): chèn nút con ({k} = {c['child_prio']}) vào hàng đợi theo thứ tự {k} tăng dần."
+    return None
+
+
 # =====================================================================
 # DLS ĐỆ QUY: recursive_dls(problem, node, limit) và DLS(problem, limit)
 # =====================================================================
@@ -200,12 +268,12 @@ def _caption_priority(role, c, call):
 DLS_ROLES = [
     ("goal_test",       r"^if is_goal\(problem, node\.state\):$"),
     ("return_solution", r"^return solution\(node\)$"),
-    ("limit_test",      r"^if limit == 0:$"),
+    ("limit_test",      r"^(el)?if limit == 0:$"),
     ("return_cutoff",   r'^return "cutoff"$'),
     ("flag_false",      r"^cutoff_occurred = False$"),
     ("for_action",      r"^for action in .*:$"),
     ("make_child",      r"^child = child_node\(problem, node, action\)$"),
-    ("recurse",         r"^result = recursive_dls\(problem, child, limit - 1\)$"),
+    ("recurse",         r"^result = (recursive_dls\(problem, child, limit - 1\)|Recursive_DLS\(child, problem, limit - 1\))$"),
     ("is_cutoff",       r'^if result == "cutoff":$'),
     ("flag_true",       r"^cutoff_occurred = True$"),
     ("is_found",        r'^elif result != "failure":$'),
@@ -213,7 +281,7 @@ DLS_ROLES = [
     ("check_flag",      r"^if cutoff_occurred:$"),
     ("return_failure",  r'^return "failure"$'),
     ("make_root",       r"^node = Node\(problem\.initial_state\)$"),
-    ("start",           r"^return recursive_dls\(problem, node, limit\)$"),
+    ("start",           r"^return (recursive_dls\(problem, node, limit\)|Recursive_DLS\(Node\(problem\.initial_state\), problem, limit\))$"),
 ]
 
 
@@ -312,3 +380,86 @@ def dls_caption(role, c):
     if role == "return_failure":
         return 'return "failure": đã thử hết hành động, nhánh này chắc chắn không có lời giải.'
     return c["line"].strip()
+
+
+# =====================================================================
+# IDS: IDS(problem) gọi DLS(problem, limit) với limit = 0, 1, 2, ...; DLS gọi Recursive_DLS(node, problem, limit)
+# =====================================================================
+# Dòng "return result" có ở cả IDS và Recursive_DLS: tracing/ids_tracer.py nhận vai trò theo từng hàm
+# (dòng của hàm IDS dùng IDS_ROLES, dòng của DLS / Recursive_DLS dùng DLS_ROLES ở trên).
+IDS_ROLES = [
+    ("ids_init",   r"^depth = 0$"),
+    ("ids_loop",   r"^while True:$"),
+    ("ids_call",   r"^result = DLS\(problem, depth\)$"),
+    ("ids_check",  r'^if result != "cutoff":$'),
+    ("ids_return", r"^return result$"),
+    ("ids_next",   r"^depth = depth \+ 1$"),
+]
+
+
+def ids_role_of(code_line):
+    text = code_line.strip()
+    for role, pattern in IDS_ROLES:
+        if re.match(pattern, text):
+            return role
+    return None
+
+
+IDS_DURATION = {"ids_init": 0.7, "ids_loop": 0.5, "ids_call_start": 1.0, "ids_call_end": 1.4, "ids_check": 0.7,
+                "ids_return": 2.4, "ids_next": 1.0, "start_call": 1.0, "start_end": 1.2}
+
+
+def ids_duration(role, c):
+    if role in IDS_DURATION:
+        return IDS_DURATION[role]
+    return dls_duration(role, c)
+
+
+def ids_caption(role, c):
+    """c: thông tin lúc dòng vừa chạy xong (xem IDSRecording.emit trong tracing/ids_tracer.py)."""
+    d, lim = c["ids_depth"], c["limit"]
+    if role == "ids_init":
+        return "depth = 0: IDS bắt đầu với giới hạn độ sâu 0 (chỉ xét nút gốc)."
+    if role == "ids_loop":
+        return f"while True: vòng lặp của IDS, lần này chạy DLS với giới hạn depth = {d}."
+    if role == "ids_call_start":
+        return (f"result = DLS(problem, depth): chạy DLS với limit = {d}. Mỗi vòng dựng lại cây tìm kiếm từ nút gốc "
+                "(bảng node chỉ hiện các nút của vòng này).")
+    if role == "ids_call_end":
+        r = c["result"]
+        if isinstance(r, list):
+            return f"result = DLS(...): trả về LỜI GIẢI {len(r) - 1} bước ở giới hạn depth = {d}."
+        if r == "cutoff":
+            return f'result = DLS(...): trả về "cutoff", chưa thấy đích trong độ sâu {d} (có nhánh bị cắt).'
+        return 'result = DLS(...): trả về "failure", đã thử hết mọi nhánh mà không bị cắt: không có lời giải.'
+    if role == "ids_check":
+        if c["result"] != "cutoff":
+            return 'if result != "cutoff": ĐÚNG → không cần tăng giới hạn nữa, trả kết quả về.'
+        return 'if result != "cutoff"? Không, kết quả là "cutoff" → tăng giới hạn rồi thử lại.'
+    if role == "ids_return":
+        r = c["result"]
+        if isinstance(r, list):
+            acts = c["solution"]
+            return (f"return result: IDS trả về lời giải {len(acts)} bước, tìm thấy ở vòng depth = {d} "
+                    "(ít bước nhất, giống BFS): " + (_actions_text(acts) or "đã ở đích"))
+        return 'return result: IDS trả về "failure", bài toán không có lời giải.'
+    if role == "ids_next":
+        return f"depth = depth + 1: tăng giới hạn lên {d + 1}, vòng sau chạy lại DLS từ nút gốc."
+    if role == "start_call":
+        return (f"return Recursive_DLS(Node(initial_state), problem, limit): tạo nút gốc rồi gọi đệ quy "
+                f"với limit = {lim}.")
+    if role == "start_end":
+        r = c["ret"]
+        if isinstance(r, list):
+            return f"DLS(problem, {lim}) kết thúc: trả lời giải {len(r) - 1} bước về cho IDS."
+        return f'DLS(problem, {lim}) kết thúc: trả "{r}" về cho IDS.'
+    if role == "recurse_call":
+        return (f"result = Recursive_DLS(child, problem, limit - 1): gọi đệ quy xuống nút con với limit = {lim - 1} "
+                "(thêm một lời gọi lên ngăn xếp).")
+    if role == "recurse_end":
+        return f"result = Recursive_DLS(...): lời gọi cho nút con kết thúc, trả về {_dls_result(c['result'])}."
+    if role == "limit_test":
+        if lim == 0:
+            return "elif limit == 0: ĐÚNG, đã hết giới hạn độ sâu → không mở rộng nút này nữa."
+        return f"elif limit == 0? Còn limit = {lim} → sang nhánh else, mở rộng nút này."
+    return dls_caption(role, c)

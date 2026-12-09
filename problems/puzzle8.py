@@ -42,6 +42,16 @@ PRESETS = {
         ("chi phí 5", ((1, 5, 2), (4, 0, 3), (7, 8, 6))),
         ("chi phí 8", ((0, 2, 3), (1, 8, 5), (4, 7, 6))),
     ],
+    "greedy": [                                 # đặt tên theo số bước Greedy tìm ra (bài thứ ba: A* chỉ cần 8 bước)
+        ("2 bước", INITIAL_STATE),
+        ("6 bước", ((0, 2, 3), (1, 8, 5), (4, 7, 6))),
+        ("14 bước", ((2, 5, 3), (1, 7, 6), (4, 8, 0))),
+    ],
+    "astar": [                                  # đặt tên theo tổng chi phí g của lời giải rẻ nhất
+        ("chi phí 3", INITIAL_STATE),
+        ("chi phí 8", ((0, 2, 3), (1, 8, 5), (4, 7, 6))),
+        ("chi phí 12", ((2, 5, 3), (1, 7, 6), (4, 8, 0))),
+    ],
 }
 DEFAULT_PRESET = 1   # bài mẫu được mở sẵn khi vào trang (đếm từ 0)
 
@@ -51,6 +61,14 @@ DLS_PRESETS = [
     ("độ sâu 2", INITIAL_STATE, GOAL_STATE, 2),
     ("độ sâu 3", ((1, 2, 3), (0, 4, 6), (7, 5, 8)), GOAL_STATE, 3),
     ("độ sâu 4", ((0, 2, 3), (1, 4, 6), (7, 5, 8)), GOAL_STATE, 4),
+]
+
+# Bài mẫu riêng cho IDS(problem): (nhãn, trạng thái đầu, trạng thái đích). IDS chạy lại DLS với
+# limit = 0, 1, 2, ... nên cũng chỉ dùng bài nông.
+IDS_PRESETS = [
+    ("2 bước", INITIAL_STATE, GOAL_STATE),
+    ("3 bước", ((1, 2, 3), (0, 4, 6), (7, 5, 8)), GOAL_STATE),
+    ("4 bước", ((0, 2, 3), (1, 4, 6), (7, 5, 8)), GOAL_STATE),
 ]
 
 
@@ -106,7 +124,7 @@ def result_8puzzle(state, action):
 
 
 # =====================================================================
-# 4. CHI PHÍ MỖI BƯỚC (UCS dùng): ô trống đi Lên / Xuống tốn 1, đi Trái / Phải tốn 2
+# 4. CHI PHÍ MỖI BƯỚC (UCS, A* dùng): ô trống đi Lên / Xuống tốn 1, đi Trái / Phải tốn 2
 # =====================================================================
 
 def step_cost_8puzzle(state, action):
@@ -116,13 +134,26 @@ def step_cost_8puzzle(state, action):
 
 
 # =====================================================================
-# 5. TẠO PROBLEM: Problem(initial, goal, actions_8puzzle, result_8puzzle, step_cost_8puzzle)
+# 4b. HEURISTIC (Greedy, A* dùng): số ô số đang nằm sai chỗ so với đích (không tính ô trống)
+# =====================================================================
+
+def h_8puzzle(state, goal):
+    count = 0
+    for i in range(3):
+        for j in range(3):
+            if state[i][j] != 0 and state[i][j] != goal[i][j]:
+                count = count + 1
+    return count
+
+
+# =====================================================================
+# 5. TẠO PROBLEM: Problem(initial, goal, actions_8puzzle, result_8puzzle, step_cost_8puzzle, h_8puzzle)
 # =====================================================================
 
 def make_problem(initial_state=INITIAL_STATE, goal_state=GOAL_STATE):
     initial_state = tuple(tuple(row) for row in initial_state)
     goal_state = tuple(tuple(row) for row in goal_state)
-    return Problem(initial_state, goal_state, actions_8puzzle, result_8puzzle, step_cost_8puzzle)
+    return Problem(initial_state, goal_state, actions_8puzzle, result_8puzzle, step_cost_8puzzle, h_8puzzle)
 
 
 # =====================================================================

@@ -5,12 +5,14 @@
     python run_console.py dfs puzzle8      DFS, 8-puzzle
     python run_console.py ucs puzzle8      UCS, 8-puzzle (in thêm chi phí g của từng bước)
     python run_console.py dls puzzle8 2    DLS giới hạn độ sâu 2 (bỏ số thì chạy lần lượt giới hạn 1 và 2)
+    python run_console.py ids puzzle8      IDS (gọi DLS với giới hạn 0, 1, 2, ... tới khi hết "cutoff")
+    python run_console.py astar puzzle8    A* (in thêm chi phí g); greedy: Greedy Best-First Search
 
 Trạng thái đầu / đích lấy từ INITIAL_STATE / GOAL_STATE trong problems/<tên bài>.py.
 """
 import sys
 
-from core.algorithms import ALGORITHMS, DLS
+from core.algorithms import ALGORITHMS, DEEPENING_ALGORITHMS, DLS
 from problems import PROBLEMS
 
 
@@ -57,11 +59,15 @@ def main(algo="dfs", problem_id="vacuum", limit=None):
     if algo == "dls":
         main_dls(problem, [int(limit)] if limit is not None else [1, 2])
         return
-    path = ALGORITHMS[algo](problem)
+    if algo in DEEPENING_ALGORITHMS:
+        result = DEEPENING_ALGORITHMS[algo](problem)
+        path = None if result == "failure" else result
+    else:
+        path = ALGORITHMS[algo](problem)
     if path is None:
         print("Không tìm thấy lời giải")
         return
-    show_cost = algo == "ucs"
+    show_cost = algo in ("ucs", "greedy", "astar")
     total = 0
     for i in range(len(path)):
         if i > 0:

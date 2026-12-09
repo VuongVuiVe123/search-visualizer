@@ -4,12 +4,14 @@ Bên JavaScript gọi các hàm này trong web/shared/engine.js (đối tượng
 """
 import json
 
-from core.algorithms import ALGORITHMS, LIMITED_ALGORITHMS
+from core.algorithms import ALGORITHMS, DEEPENING_ALGORITHMS, LIMITED_ALGORITHMS, ORDER
 from problems import PROBLEMS
-from tracing import dls_tracer
-from tracing.algorithm_info import ALGORITHM_INFO, LIMITED_ALGORITHM_INFO
+from tracing import dls_tracer, ids_tracer
+from tracing.algorithm_info import ALGORITHM_INFO, DEEPENING_ALGORITHM_INFO, LIMITED_ALGORITHM_INFO
 from tracing.dls_tracer import DLSRecording
-from tracing.stats import fit_limit, quick, quick_limited, random_initial, random_limited, shallowest
+from tracing.ids_tracer import IDSRecording
+from tracing.stats import (fit_limit, quick, quick_deepening, quick_limited, random_deepening, random_initial,
+                           random_limited, shallowest)
 from tracing.tracer import Recording, algorithm_code, take_line
 
 
@@ -18,20 +20,27 @@ def _info_json(info):
         "name": info["name"], "full": info["full"], "l1": info["l1"], "l2": info["l2"],
         "color": list(info["color"]), "limit": info["limit"], "frontier": info["frontier"],
         "cost": info["cost"], "gates": list(info["gates"]), "hotkey": info.get("hotkey", info["name"][0].lower()),
+        "prio": info.get("prio"),
     }
 
 
 def algos_json(_arg=""):
-    """Danh sách thuật toán: thông tin hiển thị + mã nguồn thật của hàm (để tô sáng từng dòng).
-    DLS hiển thị cả hai hàm recursive_dls và DLS; "Node kế" nhảy tới dòng is_goal (mỗi lời gọi xét một nút)."""
+    """Danh sách thuật toán (theo thứ tự ORDER): thông tin hiển thị + mã nguồn thật của hàm (để tô sáng từng dòng).
+    DLS hiển thị cả hai hàm recursive_dls và DLS; IDS hiển thị ba hàm IDS, DLS, Recursive_DLS.
+    Với hai thuật toán đệ quy này, "Node kế" nhảy tới dòng is_goal (mỗi lời gọi xét một nút)."""
     out = {}
-    for key in ALGORITHMS:
-        out[key] = dict(_info_json(ALGORITHM_INFO[key]), code=algorithm_code(key)[0], takeLine=take_line(key),
-                        sig=f"{ALGORITHM_INFO[key]['name']}(problem)")
-    for key in LIMITED_ALGORITHMS:
-        info = LIMITED_ALGORITHM_INFO[key]
-        out[key] = dict(_info_json(info), code=dls_tracer.CODE, takeLine=dls_tracer.NODE_LINE,
-                        sig=f"{info['name']}(problem, limit)", maxDepth=info["max_depth"], limited=True)
+    for key in ORDER:
+        if key in ALGORITHMS:
+            out[key] = dict(_info_json(ALGORITHM_INFO[key]), code=algorithm_code(key)[0], takeLine=take_line(key),
+                            sig=f"{ALGORITHMS[key].__name__}(problem)")
+        elif key in LIMITED_ALGORITHMS:
+            info = LIMITED_ALGORITHM_INFO[key]
+            out[key] = dict(_info_json(info), code=dls_tracer.CODE, takeLine=dls_tracer.NODE_LINE,
+                            sig=f"{info['name']}(problem, limit)", maxDepth=info["max_depth"], limited=True)
+        elif key in DEEPENING_ALGORITHMS:
+            info = DEEPENING_ALGORITHM_INFO[key]
+            out[key] = dict(_info_json(info), code=ids_tracer.CODE, takeLine=ids_tracer.NODE_LINE,
+                            sig=f"{info['name']}(problem)", maxDepth=info["max_depth"], deepening=True)
     return json.dumps(out, ensure_ascii=False)
 
 
@@ -44,6 +53,7 @@ def problem_json(arg):
     presets = pmod.PRESETS
     presets = {k: norm(v) for k, v in presets.items()} if isinstance(presets, dict) else norm(presets)
     limited = {k: norm(pmod.DLS_PRESETS) for k in LIMITED_ALGORITHMS if hasattr(pmod, "DLS_PRESETS")}
+    limited.update({k: norm(pmod.IDS_PRESETS) for k in DEEPENING_ALGORITHMS if hasattr(pmod, "IDS_PRESETS")})
     return json.dumps({"initial": pmod.INITIAL_STATE, "goal": pmod.GOAL_STATE, "presets": presets,
                        "limitedPresets": limited, "defaultPreset": pmod.DEFAULT_PRESET}, ensure_ascii=False)
 
@@ -52,17 +62,19 @@ def record_json(arg):
     pid, algo, init, goal, limit = json.loads(arg)
     if algo in LIMITED_ALGORITHMS:
         return _record_limited(pid, init, goal, limit)
+    if algo in DEEPENING_ALGORITHMS:
+        return _record_deepening(pid, init, goal)
     rec = Recording(algo, pid, PROBLEMS[pid].make_problem(init, goal))
     events = []
     for e in rec.events:
         ch = e["child"]
         events.append({
             "line": e["line"], "cap": e["cap"], "dur": e["dur"], "kind": e["kind"], "act": e["act"],
-            "child": None if ch is None else {"state": ch[0], "parent": ch[1], "key": ch[2], "cost": ch[3]},
+            "child": None if ch is None else {"state": ch[0], "parent": ch[1], "key": ch[2], "cost": ch[3], "prio": ch[4]},
             "childEid": e["child_eid"], "frontier": e["frontier"], "explored": e["explored"], "tn": e["tn"],
             "gate": e["gate"], "verdict": e["verdict"], "match": e["match"], "scanMatch": e["scan_match"],
             "nodeState": e["node_state"], "nodeEid": e["node_eid"], "nodeDepth": e["node_depth"],
-            "nodeCost": e["node_cost"],
+            "nodeCost": e["node_cost"], "nodePrio": e["node_prio"],
             "path": e["path"],
         })
     return json.dumps({
@@ -94,13 +106,38 @@ def _record_limited(pid, init, goal, limit):
                        "limit": limit, "result": result}, separators=(",", ":"), ensure_ascii=False)
 
 
+def _record_deepening(pid, init, goal):
+    """Như _record_limited nhưng cho IDS: thêm it (vòng IDS đang chạy, tức giá trị depth) cho mỗi sự kiện và mỗi nút;
+    giao diện chỉ vẽ các nút và các nút bị cắt của vòng đang chạy."""
+    rec = IDSRecording(pid, PROBLEMS[pid].make_problem(init, goal))
+    events = []
+    for e in rec.events:
+        ch = e["child"]
+        events.append({
+            "line": e["line"], "cap": e["cap"], "dur": e["dur"], "kind": e["kind"], "act": e["act"],
+            "child": None if ch is None else {"state": ch[0], "parent": ch[1], "key": ch[2], "cost": None, "limit": ch[3]},
+            "childEid": e["child_eid"], "frontier": e["stack"], "explored": [], "tn": e["tn"], "nv": e["nv"], "nc": e["nc"],
+            "it": e["it"], "gate": e["gate"], "verdict": e["verdict"], "match": None, "scanMatch": None,
+            "nodeState": e["node_state"], "nodeEid": e["node_eid"], "nodeDepth": e["node_depth"], "nodeCost": 0,
+            "limit": e["limit"], "path": e["path"],
+        })
+    nodes = [{"state": n["state"], "parent": n["parent"], "action": n["action"], "depth": n["depth"], "it": n["it"],
+              "limit": n["limit"], "ret": n["ret"], "retAt": n["ret_at"]} for n in rec.nodes]
+    result = "found" if isinstance(rec.result, list) else rec.result
+    return json.dumps({"events": events, "solution": rec.solution, "nodes": nodes, "cutoffs": rec.cutoffs,
+                       "limit": None, "result": result}, separators=(",", ":"), ensure_ascii=False)
+
+
 def quick_json(arg):
     """[số bước, số nút đã mở] hoặc null nếu bài quá lớn.
-    Với DLS: [số bước, số nút đã sinh, giới hạn nhỏ nhất tìm thấy lời giải] hoặc null."""
+    Với DLS: [số bước, số nút đã sinh, giới hạn nhỏ nhất tìm thấy lời giải] hoặc null.
+    Với IDS: [số bước, số nút đã sinh qua mọi vòng, depth của vòng tìm thấy lời giải] hoặc null."""
     pid, algo, init, goal = json.loads(arg)
     problem = PROBLEMS[pid].make_problem(init, goal)
     if algo in LIMITED_ALGORITHMS:
         return json.dumps(shallowest(algo, problem))
+    if algo in DEEPENING_ALGORITHMS:
+        return json.dumps(quick_deepening(algo, problem))
     return json.dumps(quick(algo, problem))
 
 
@@ -127,4 +164,6 @@ def random_json(arg):
     pid, algo, goal = json.loads(arg)
     if algo in LIMITED_ALGORITHMS:
         return json.dumps(list(random_limited(pid, algo, goal)))
+    if algo in DEEPENING_ALGORITHMS:
+        return json.dumps(list(random_deepening(pid, algo, goal)) + [None])
     return json.dumps(list(random_initial(pid, algo, goal)))

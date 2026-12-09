@@ -175,31 +175,42 @@ const E = {
   },
 
   /* Công tắc chọn thuật toán ở đầu trang: 2 thẻ thì rộng, 3 thẻ thì thu gọn chữ,
-     từ 4 thẻ trở lên thì tên ở trên, nhãn ở dưới (bỏ dòng nhãn phụ). */
+     4-5 thẻ thì tên ở trên, nhãn ở dưới (bỏ dòng nhãn phụ), từ 6 thẻ trở lên chỉ ghi tên. */
   layoutSwitch() {
-    const n = this.keys.length, wide = n <= 2, tight = n >= 4;
-    const x0 = wide ? 462 : tight ? 400 : 420, total = wide ? 440 : tight ? 512 : 486;
-    const cw = (total - (n - 1) * 8) / n;
-    this.sw = { x0, total, tight, nameX: wide ? 18 : 12, nameS: wide ? 26 : 22, lx: wide ? 90 : 64, l2S: wide ? 12 : 11 };
-    this.keys.forEach((k, i) => { this.swRects[k] = { x: x0 + i * (cw + 8), y: 16, w: cw, h: 52 }; });
+    const n = this.keys.length, wide = n <= 2, tight = n >= 4, mini = n >= 6;
+    const x0 = wide ? 462 : mini ? 416 : tight ? 400 : 420, total = wide ? 440 : mini ? 476 : tight ? 512 : 486;
+    const gap = mini ? 6 : 8, cw = (total - (n - 1) * gap) / n;
+    this.sw = { x0, total, tight, mini, nameX: wide ? 18 : 12, nameS: wide ? 26 : 22, lx: wide ? 90 : 64, l2S: wide ? 12 : 11 };
+    this.keys.forEach((k, i) => { this.swRects[k] = { x: x0 + i * (cw + gap), y: 16, w: cw, h: 52 }; });
   },
 
   get presets() { return (this.view.problem.limitedPresets || {})[this.algo] || this.view.presets(this.algo); },
   get isStack() { return this.algos[this.algo].frontier === "stack"; },
-  /* DLS đệ quy: "frontier" của sự kiện là ngăn xếp lời gọi, không có explored; có giới hạn độ sâu this.limit. */
-  get isDLS() { return !!this.algos[this.algo].limited; },
+  /* DLS và IDS đệ quy: "frontier" của sự kiện là ngăn xếp lời gọi, không có explored.
+     DLS có giới hạn độ sâu this.limit (chỉnh bằng − / +); IDS tự tăng giới hạn depth = 0, 1, 2, ... (ev.it). */
+  get isDLS() { const al = this.algos[this.algo]; return !!(al.limited || al.deepening); },
+  get isIDS() { return !!this.algos[this.algo].deepening; },
+  /* Greedy: frontier xếp theo h; A*: xếp theo f = g + h (null với các thuật toán khác). */
+  get prioKind() { return this.algos[this.algo].prio || null; },
   qmax() { return this.isDLS ? Math.min(this.view.layout.qmax, this.algos[this.algo].maxDepth + 1) : this.view.layout.qmax; },
-  /* Số ghi ở góc thẻ: chi phí g (UCS) hoặc limit của lời gọi cho nút đó (DLS). */
-  badgeOf(n) { return this.isDLS ? n.limit : n.cost; },
-  /* Danh sách dưới khung frontier: explored (BFS, DFS, UCS) hoặc các nút bị cắt vì hết giới hạn (DLS). */
-  exploredOf(ev) { return this.isDLS ? this.rec.cutoffs.slice(0, ev.nc) : ev.explored; },
+  /* Số ghi ở góc thẻ: chi phí g (UCS), h / f (Greedy / A*) hoặc limit của lời gọi cho nút đó (DLS, IDS). */
+  badgeOf(n) { return this.isDLS ? n.limit : this.prioKind ? n.prio : n.cost; },
+  /* IDS: chỉ vẽ các nút của vòng đang chạy (cây tìm kiếm dựng lại ở mỗi vòng). */
+  inRound(e, ev) { return !this.isIDS || this.rec.nodes[e].it === ev.it; },
+  /* Danh sách dưới khung frontier: explored (BFS, DFS, UCS, Greedy, A*) hoặc các nút bị cắt vì hết giới hạn (DLS, IDS). */
+  exploredOf(ev) { return this.isDLS ? this.rec.cutoffs.slice(0, ev.nc).filter(e => this.inRound(e, ev)) : ev.explored; },
+  prioText(g, p) {
+    return this.prioKind === "f" ? `f = ${g} + ${p - g} = ${p}` : `h = ${p}`;
+  },
   nodeTag(ev) {
+    if (this.prioKind) return [ev.nodeEid === null ? `g = ${ev.nodeCost}` : this.prioText(ev.nodeCost, ev.nodePrio), COL.gold];
     if (this.hasCost) return [`g = ${ev.nodeCost}`, COL.gold];
     if (this.isDLS) return [`limit = ${ev.limit}`, COL.gold];
     return [`độ sâu ${ev.nodeDepth}`, COL.muted];
   },
   childTag(ev) {
     if (!ev.child) return null;
+    if (this.prioKind) return this.prioText(ev.child.cost, ev.child.prio);
     if (this.hasCost) return `g = ${ev.child.cost}`;
     if (this.isDLS) return `limit = ${ev.child.limit}`;
     return null;
@@ -229,14 +240,22 @@ const E = {
   /* limit: giới hạn độ sâu (chỉ DLS); bỏ trống thì Python tự chọn (xem tracing/stats.fit_limit). */
   load(init, goal, limit = null) {
     this.goal = goal;
-    if (this.isDLS) this.limit = limit !== null && limit !== undefined ? limit : PY.fit(this.view.id, this.algo, init, goal);
-    this.rec = new Rec(this.view.id, this.algo, init, goal, this.isDLS ? this.limit : null);
+    const dls = this.isDLS && !this.isIDS;
+    if (dls) this.limit = limit !== null && limit !== undefined ? limit : PY.fit(this.view.id, this.algo, init, goal);
+    this.rec = new Rec(this.view.id, this.algo, init, goal, dls ? this.limit : null);
+    this.lh = this.lineHeight(this.algos[this.algo]);
     this.events = this.rec.events;
     this.evI = 0; this.evT = 0; this.playing = false; this.one = false;
     this.animTab = new Map(); this.animQ = new Map(); this.animE = new Map();
     this.scroll = 0; this.lamps = [[70, 80, 100], [70, 80, 100]];
     this.bannerKey = null; this.bannerAge = 1; this.layoutTn = -1;
     this.view.onLoad(this);
+  },
+
+  /* Chiều cao một dòng code: như layout (lh), thu nhỏ nếu mã nguồn dài (IDS có ba hàm) để vừa khung. */
+  lineHeight(al) {
+    const L = this.view.layout;
+    return Math.min(L.lh, (L.code.h - 116) / al.code.length);
   },
 
   setAlgo(a) {
@@ -251,14 +270,15 @@ const E = {
     } else {
       const i = Math.min(1, this.presets.length - 1), p = this.presets[i];
       this.preset = i; this.load(p[1], p[2], p[3]);
-      const why = this.isDLS ? `cần giới hạn quá ${al.maxDepth} hoặc phải sinh hơn ${al.limit} nút` : `phải mở hơn ${al.limit} nút`;
+      const why = this.isIDS ? `lời giải sâu hơn ${al.maxDepth} bước hoặc phải sinh hơn ${al.limit} nút`
+        : this.isDLS ? `cần giới hạn quá ${al.maxDepth} hoặc phải sinh hơn ${al.limit} nút` : `phải mở hơn ${al.limit} nút`;
       this.toast = [`Bài đang đặt quá lớn với ${al.name} (${why}) → chuyển sang bài mẫu.`, 3.5];
     }
   },
 
   /* Nút − / + giới hạn độ sâu của DLS: chạy lại cùng bài với limit mới. */
   changeLimit(d) {
-    if (!this.isDLS) return;
+    if (!this.isDLS || this.isIDS) return;
     const al = this.algos[this.algo], L = Math.max(0, Math.min(al.maxDepth, this.limit + d));
     if (L === this.limit) { this.toast = [L === 0 ? "Giới hạn nhỏ nhất là 0." : `Giới hạn lớn nhất trên giao diện là ${al.maxDepth}.`, 2.5]; return; }
     if (!PY.limit(this.view.id, this.algo, this.rec.init, this.goal, L)) {
@@ -299,17 +319,20 @@ const E = {
     b.push({ x: bx, y, w: 96, h: 40, label: "Tự đặt", key: "edit" }); bx += 104;
     b.push({ x: bx, y, w: 116, h: 40, label: "Ngẫu nhiên", key: "rand" }); bx += 124;
     for (const x of (this.view.extraButtons ? this.view.extraButtons(this) : [])) { b.push({ x: bx, y, h: 40, ...x }); bx += x.w + 8; }
-    if (this.isDLS) {                     // nút − / + giới hạn độ sâu, nằm bên phải khung CALL STACK
+    if (this.isDLS && !this.isIDS) {      // nút − / + giới hạn độ sâu, nằm bên phải khung CALL STACK
       const lx = this.limitX(), ly = L.qy + 42;
       b.push({ x: lx, y: ly, w: 44, h: 40, label: "−", key: "lim_dec" }, { x: lx + 156, y: ly, w: 44, h: 40, label: "+", key: "lim_inc" });
     }
     this.buttons = b;
   },
 
-  computeLayout(tn) {
+  computeLayout(tn, ev) {
     const L = this.view.layout, nodes = this.rec.nodes, gap = L.cell.gap, cw = L.cell.w, ch = L.cell.h;
     const cols = Math.max(1, Math.floor((L.tab.w - 28 + gap) / (cw + gap))), by = new Map();
-    for (let e = 0; e < tn; e++) { const d = nodes[e].depth; if (!by.has(d)) by.set(d, []); by.get(d).push(e); }
+    for (let e = 0; e < tn; e++) {
+      if (!this.inRound(e, ev)) continue;
+      const d = nodes[e].depth; if (!by.has(d)) by.set(d, []); by.get(d).push(e);
+    }
     const pos = new Map(), heads = []; let y = 0;
     for (const d of [...by.keys()].sort((a, b) => a - b)) {
       const arr = by.get(d); heads.push([d, y, arr.length]); y += 24;
@@ -336,7 +359,7 @@ const E = {
       }
     }
     const ev = this.ev;
-    this.barY = sm(this.barY, L.code.y + 36 + ev.line * L.lh, 30, dt);
+    this.barY = sm(this.barY, L.code.y + 36 + ev.line * this.lh, 30, dt);
     const on = this.isDLS ? [COL.gold, COL.red] : [COL.red, COL.red];      // màu đèn khi điều kiện đúng
     for (let k = 0; k < 2; k++) {
       const g = ev.gate[k], t = g === null ? [84, 96, 120] : g ? on[k] : COL.green;
@@ -353,8 +376,8 @@ const E = {
   },
 
   updateTable(dt) {
-    const L = this.view.layout, ev = this.ev, tn = ev.tn, cw = L.cell.w, ch = L.cell.h;
-    if (tn !== this.layoutTn) { [this.tpos, this.theads, this.ttotal] = this.computeLayout(tn); this.layoutTn = tn; }
+    const L = this.view.layout, ev = this.ev, tn = ev.tn, cw = L.cell.w, ch = L.cell.h, lk = tn + "|" + (ev.it ?? "");
+    if (lk !== this.layoutTn) { [this.tpos, this.theads, this.ttotal] = this.computeLayout(tn, ev); this.layoutTn = lk; }
     const viewH = L.tab.h - 48;
     let focus = ev.nodeEid !== null ? ev.nodeEid : (tn ? tn - 1 : null);
     if (ev.childEid !== null && ev.childEid < tn) focus = ev.childEid;
@@ -363,7 +386,7 @@ const E = {
       this.scroll = sm(this.scroll, Math.max(0, Math.min(t, Math.max(0, this.ttotal - viewH))), 5, dt);
     }
     const cb = this.view.anchors(this).child;
-    for (const e of [...this.animTab.keys()]) if (e >= tn) this.animTab.delete(e);
+    for (const e of [...this.animTab.keys()]) if (!this.tpos.has(e)) this.animTab.delete(e);
     for (const [e, [x, y]] of this.tpos) {
       let a = this.animTab.get(e);
       if (!a) { a = [cb[0] - L.tab.x - cw / 2, cb[1] - L.tab.y - 36 + this.scroll - ch / 2, 0.35, 0]; this.animTab.set(e, a); }
@@ -414,7 +437,7 @@ const E = {
     let ex = ev.explored;
     if (this.isDLS) {                     // DLS: "đã xong" = các nút mà lời gọi của nó đã trả về
       ex = [];
-      for (let e = 0; e < ev.tn; e++) { const n = this.rec.nodes[e]; if (n.retAt !== null && n.retAt <= this.evI) ex.push(e); }
+      for (let e = 0; e < ev.tn; e++) { const n = this.rec.nodes[e]; if (n.retAt !== null && n.retAt <= this.evI && this.inRound(e, ev)) ex.push(e); }
     }
     this.sets = { fr: new Set(ev.frontier), ex: new Set(ex), path: new Set(ev.path) };
     this.drawCode(ev); this.drawTable(ev, p);
@@ -432,12 +455,18 @@ const E = {
 
   drawHeader(ev) {
     const acc = this.acc, al = this.algos[this.algo];
-    T(al.full, 16, 8, { s: 28, b: 1, c: acc });
+    let ts = 28;
+    while (ts > 18 && tw(al.full, ts, 1) > this.sw.x0 - 32) ts--;
+    T(al.full, 16, 8 + (28 - ts) / 2, { s: ts, b: 1, c: acc });
     T(this.view.subtitle(this), 18, 50, { s: 15, c: COL.muted });
-    const chips = this.isDLS
+    const pk = this.prioKind;
+    const chips = this.isIDS
+      ? [["Đã thăm", ev.nv, COL.orange], ["Cutoff", this.exploredOf(ev).length, COL.red], ["Nút sinh ra", ev.tn, COL.cyan], ["Vòng depth", ev.it, COL.gold]]
+      : this.isDLS
       ? [["Đã thăm", ev.nv, COL.orange], ["Cutoff", ev.nc, COL.red], ["Nút sinh ra", ev.tn, COL.cyan], ["Độ sâu", ev.nodeDepth, COL.gold]]
       : [["Đã mở", ev.explored.length, COL.orange], ["Frontier", ev.frontier.length, COL.blue], ["Nút sinh ra", ev.tn, COL.cyan],
-        this.hasCost ? ["Chi phí g", ev.nodeCost, COL.gold] : ["Độ sâu", ev.nodeDepth, COL.gold]];
+        pk ? [pk === "f" ? "f = g + h" : "h", ev.nodeEid === null ? "–" : ev.nodePrio, COL.gold]
+          : this.hasCost ? ["Chi phí g", ev.nodeCost, COL.gold] : ["Độ sâu", ev.nodeDepth, COL.gold]];
     let x = W - 16;
     for (const [name, val, col] of chips.slice().reverse()) {
       const w = Math.max(tw(name, 13), 36) + 26;
@@ -453,6 +482,11 @@ const E = {
     for (const k of this.keys) {
       const r = this.swRects[k], on = k === this.algo, a = this.algos[k];
       const c = on ? [10, 22, 30] : inRect(mouse, r) ? COL.text : COL.muted;
+      if (sw.mini) {
+        T(a.name, r.x + r.w / 2, r.y + 19, { s: a.name.length > 4 ? 15 : 18, b: 1, c, a: "center", v: "middle" });
+        T(a.l1, r.x + r.w / 2, r.y + 39, { s: 10, c, a: "center", v: "middle" });
+        continue;
+      }
       if (sw.tight) {
         T(a.name, r.x + 12, r.y + 17, { s: 20, b: 1, c, v: "middle" });
         T(a.l1, r.x + 12, r.y + 38, { s: 12, b: 1, c, v: "middle" });
@@ -474,22 +508,27 @@ const E = {
   },
 
   drawCode(ev) {
-    const L = this.view.layout, r = L.code, acc = this.acc, al = this.algos[this.algo], fs = this.codeSize(al);
-    panel(r, `mã nguồn  ${al.sig || al.name + "(problem)"}`, acc);
+    const L = this.view.layout, r = L.code, acc = this.acc, al = this.algos[this.algo], lh = this.lh;
+    const fs = Math.min(this.codeSize(al), lh - 3), ns = Math.min(13, fs);
+    const title = `mã nguồn  ${al.sig || al.name + "(problem)"}`;
+    panel(r, title, acc);
     strokeRR(r.x, r.y, r.w, r.h, 14, css(shade(acc, 0.6)), 2);
-    fillRR(r.x + 8, this.barY, r.w - 16, L.lh, 6, "rgb(24,32,52)");
-    fillRR(r.x + 8, this.barY, r.w - 16, L.lh, 6, css(acc, 0.16));
-    fillRR(r.x + 8, this.barY, 4, L.lh, 2, css(acc));
+    fillRR(r.x + 8, this.barY, r.w - 16, lh, 6, "rgb(24,32,52)");
+    fillRR(r.x + 8, this.barY, r.w - 16, lh, 6, css(acc, 0.16));
+    fillRR(r.x + 8, this.barY, 4, lh, 2, css(acc));
     al.code.forEach((ln, i) => {
-      const y = r.y + 36 + i * L.lh, act = i === ev.line;
-      T(String(i + 1), r.x + 34, y + 3, { s: 13, f: "m", c: act ? acc : [70, 82, 110], a: "right" });
+      const y = r.y + 36 + i * lh, act = i === ev.line;
+      if (ln.trim()) T(String(i + 1), r.x + 34, y + (lh - ns) / 2, { s: ns, f: "m", c: act ? acc : [70, 82, 110], a: "right" });
       let x = r.x + 46;
       for (const [s, c] of tokenize(ln)) {
-        T(s, x, y + 3 + (14 - fs) / 2, { s: fs, f: "m", c: act ? c : shade(c, 0.5) });
+        T(s, x, y + (lh - fs) / 2, { s: fs, f: "m", c: act ? c : shade(c, 0.5) });
         x += tw(s, fs, false, true);
       }
     });
-    T(`dòng ${ev.line + 1} · sự kiện ${this.evI + 1}/${this.events.length}`, r.x + r.w - 14, r.y + 12, { s: 13, c: COL.muted, a: "right" });
+    const room = r.w - 42 - tw(title, 15, true);
+    let meta = `dòng ${ev.line + 1} · sự kiện ${this.evI + 1}/${this.events.length}`;
+    if (tw(meta, 13) > room) meta = `${this.evI + 1}/${this.events.length}`;
+    if (tw(meta, 13) <= room) T(meta, r.x + r.w - 14, r.y + 12, { s: 13, c: COL.muted, a: "right" });
     const cx = r.x + 10, cy = r.y + r.h - 72, cw = r.w - 20;
     fillRR(cx, cy, cw, 62, 10, "rgb(14,20,34)"); strokeRR(cx, cy, cw, 62, 10, css(COL.panelL), 1);
     const a = Math.min(1, this.capAge / 0.25);
@@ -563,7 +602,8 @@ const E = {
     const vb = ev.verdict;
     if (vb) {
       const queued = this.isStack ? "Vào ngăn xếp" : this.isPriority ? "Vào hàng đợi ưu tiên" : "Vào hàng đợi";
-      const msg = { ok: "Nút mới → xét tiếp", dup: "Trùng → BỎ", goal: "ĐÍCH!", queued, replace: "Rẻ hơn → thay nút cũ",
+      const replace = this.prioKind ? `${this.prioKind} nhỏ hơn → thay nút cũ` : "Rẻ hơn → thay nút cũ";
+      const msg = { ok: "Nút mới → xét tiếp", dup: "Trùng → BỎ", goal: "ĐÍCH!", queued, replace,
         limit: "Hết giới hạn → cutoff", call: "Gọi đệ quy xuống nút con", cutoff: "Nhánh con: cutoff",
         failure: "Nhánh con: failure", found: "Có lời giải → trả lên" }[vb];
       const col = this.verdictColor(vb);
@@ -577,7 +617,8 @@ const E = {
     const L = this.view.layout, qy = L.qy, acc = this.acc, dfs = this.isStack, QX = L.qx, QP = L.qp, QMAX = L.qmax, cw = L.qcard.w, ch = L.qcard.h;
     const rect = { x: 12, y: qy, w: W - 24, h: 100 };
     panel(rect); strokeRR(rect.x, rect.y, rect.w, rect.h, 14, css(shade(acc, 0.6)), 2);
-    T("FRONTIER", 26, qy + 18, { s: 15, b: 1, c: acc }); T(dfs ? "ngăn xếp LIFO" : this.isPriority ? "ưu tiên theo g" : "hàng đợi FIFO", 26, qy + 40, { s: 13, c: COL.muted });
+    const k = this.prioKind || "g";
+    T("FRONTIER", 26, qy + 18, { s: 15, b: 1, c: acc }); T(dfs ? "ngăn xếp LIFO" : this.isPriority ? `ưu tiên theo ${k}` : "hàng đợi FIFO", 26, qy + 40, { s: 13, c: COL.muted });
     T(`${ev.frontier.length} nút`, 26, qy + 62, { s: 13, c: COL.muted });
     const bx = QX - 8, by = qy + 28, bw = QMAX * QP + 2, bh = 64;
     fillRR(bx, by, bw, bh, 10, "rgb(14,20,34)");
@@ -587,8 +628,8 @@ const E = {
       T("ĐỈNH  (push / pop)", bx + bw - 4, qy + 8, { s: 12, b: 1, c: COL.green, a: "right" });
     } else {
       const prio = this.isPriority;
-      T(prio ? "ĐẦU: g nhỏ nhất  (pop)" : "HEAD  (dequeue)", bx + 4, qy + 8, { s: 12, b: 1, c: COL.green });
-      T(prio ? "g lớn nhất  (push chèn theo g)" : "TAIL  (enqueue)", bx + bw - 4, qy + 8, { s: 12, b: 1, c: COL.orange, a: "right" });
+      T(prio ? `ĐẦU: ${k} nhỏ nhất  (pop)` : "HEAD  (dequeue)", bx + 4, qy + 8, { s: 12, b: 1, c: COL.green });
+      T(prio ? `${k} lớn nhất  (push chèn theo ${k})` : "TAIL  (enqueue)", bx + bw - 4, qy + 8, { s: 12, b: 1, c: COL.orange, a: "right" });
     }
     ctx.save(); ctx.beginPath(); ctx.rect(bx + 2, by - 4, bw - 4, bh + 8); ctx.clip();
     const nodes = this.rec.nodes;
@@ -643,9 +684,22 @@ const E = {
       if (!a[4]) { const top = e === ev.nodeEid; strokeRR(r.x - 1, r.y - 1, r.w + 2, r.h + 2, 8, css(top ? COL.orange : COL.blue), top ? 3 : 2); this.costBadge(r, nodes[e].limit, a[3]); }
     }
     ctx.restore();
-    if (!st.length) T(ev.kind === "done" ? "trống: DLS đã trả về kết quả" : "trống: chưa gọi recursive_dls", bx + bw / 2, by + bh / 2, { s: 14, c: COL.muted, a: "center", v: "middle" });
+    if (!st.length) {
+      const msg = this.isIDS ? (ev.kind === "done" ? "trống: IDS đã trả về kết quả" : "trống: đang ở hàm IDS / DLS, chưa gọi Recursive_DLS")
+        : ev.kind === "done" ? "trống: DLS đã trả về kết quả" : "trống: chưa gọi recursive_dls";
+      T(msg, bx + bw / 2, by + bh / 2, { s: 14, c: COL.muted, a: "center", v: "middle" });
+    }
     // ----- giới hạn độ sâu -----
     const lx = this.limitX(), last = this.evI >= this.events.length - 1;
+    if (this.isIDS) {                     // IDS: giới hạn do vòng lặp tự tăng, không có nút − / +
+      const res = this.rec.result, rc = res === "found" ? COL.gold : COL.red;
+      line(lx - 22, qy + 14, lx - 22, qy + 86, css(COL.panelL));
+      T("VÒNG LẶP IDS", lx, qy + 12, { s: 13, b: 1, c: acc }); T(`tối đa ${al.maxDepth}`, W - 26, qy + 13, { s: 12, c: COL.muted, a: "right" });
+      T(`depth = ${ev.it}`, lx + 100, qy + 62, { s: 22, b: 1, c: COL.text, a: "center", v: "middle" });
+      T(last ? "kết quả" : "limit = depth", lx + 216, qy + 44, { s: 12, c: COL.muted });
+      T(last ? (res === "found" ? "lời giải" : `"${res}"`) : "0, 1, 2, …", lx + 216, qy + 60, { s: 16, b: 1, c: last ? rc : COL.muted });
+      return;
+    }
     line(lx - 22, qy + 14, lx - 22, qy + 86, css(COL.panelL));
     T("GIỚI HẠN ĐỘ SÂU", lx, qy + 12, { s: 13, b: 1, c: acc }); T("phím [  ]", W - 26, qy + 13, { s: 12, c: COL.muted, a: "right" });
     T(`limit = ${this.limit}`, lx + 100, qy + 62, { s: 20, b: 1, c: COL.text, a: "center", v: "middle" });
@@ -658,8 +712,9 @@ const E = {
   drawCutoffs(ev) {
     const L = this.view.layout, ey = L.ey, rect = { x: 12, y: ey, w: W - 24, h: 72 };
     panel(rect);
-    T("CUTOFF", 26, ey + 10, { s: 15, b: 1, c: COL.red }); T("bị cắt: limit = 0", 26, ey + 31, { s: 13, c: COL.muted });
-    T(`${ev.nc} nút`, 26, ey + 49, { s: 13, c: COL.muted });
+    const nc = this.exploredOf(ev).length;
+    T("CUTOFF", 26, ey + 10, { s: 15, b: 1, c: COL.red }); T(this.isIDS ? "bị cắt ở vòng này" : "bị cắt: limit = 0", 26, ey + 31, { s: 13, c: COL.muted });
+    T(`${nc} nút`, 26, ey + 49, { s: 13, c: COL.muted });
     ctx.save(); ctx.beginPath(); ctx.rect(L.qx - 8, ey + 4, W - L.qx - 12, 64); ctx.clip();
     const nodes = this.rec.nodes;
     for (const [e, a] of this.animE) {
@@ -667,7 +722,7 @@ const E = {
       strokeRR(r.x, r.y, r.w, r.h, 6, css(shade(COL.red, 0.75)), 2);
     }
     ctx.restore();
-    if (!ev.nc) T("chưa có nút nào bị cắt", L.qx, ey + 36, { s: 14, c: COL.muted, v: "middle" });
+    if (!nc) T("chưa có nút nào bị cắt", L.qx, ey + 36, { s: 14, c: COL.muted, v: "middle" });
   },
 
   drawControls() {

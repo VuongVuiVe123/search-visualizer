@@ -32,6 +32,13 @@ DLS_PRESETS = [
     ("4 phòng", ("B", "C", "D", "D", "C"), ("C", "C", "C", "C", "C"), 3),
 ]
 
+# Bài mẫu riêng cho IDS(problem): (nhãn, trạng thái đầu, trạng thái đích).
+IDS_PRESETS = [
+    ("2 phòng", INITIAL_STATE, GOAL_STATE),
+    ("3 phòng", ("A", "D", "C", "D"), ("C", "C", "C", "C")),
+    ("4 phòng", ("B", "C", "D", "D", "C"), ("C", "C", "C", "C", "C")),
+]
+
 
 # =====================================================================
 # 2. HÀNH ĐỘNG
@@ -71,7 +78,7 @@ def result_vacuum(state, action):
 
 
 # =====================================================================
-# 4. CHI PHÍ MỖI BƯỚC (UCS dùng): hút bụi tốn 1, sang trái / phải tốn 2
+# 4. CHI PHÍ MỖI BƯỚC (UCS, A* dùng): hút bụi tốn 1, sang trái / phải tốn 2
 # =====================================================================
 
 def step_cost_vacuum(state, action):
@@ -81,11 +88,23 @@ def step_cost_vacuum(state, action):
 
 
 # =====================================================================
-# 5. TẠO PROBLEM: Problem(initial, goal, actions_vacuum, result_vacuum, step_cost_vacuum)
+# 4b. HEURISTIC (Greedy, A* dùng): số ô của trạng thái khác đích (vị trí robot + từng phòng còn bẩn)
+# =====================================================================
+
+def h_vacuum(state, goal):
+    count = 0
+    for i in range(len(state)):
+        if state[i] != goal[i]:
+            count = count + 1
+    return count
+
+
+# =====================================================================
+# 5. TẠO PROBLEM: Problem(initial, goal, actions_vacuum, result_vacuum, step_cost_vacuum, h_vacuum)
 # =====================================================================
 
 def make_problem(initial_state=INITIAL_STATE, goal_state=GOAL_STATE):
-    return Problem(tuple(initial_state), tuple(goal_state), actions_vacuum, result_vacuum, step_cost_vacuum)
+    return Problem(tuple(initial_state), tuple(goal_state), actions_vacuum, result_vacuum, step_cost_vacuum, h_vacuum)
 
 
 # =====================================================================

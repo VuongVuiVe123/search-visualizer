@@ -49,11 +49,22 @@ def code_roles(code):
     return roles
 
 
+def _old(L):
+    """Nút cũ cùng trạng thái đang chờ trong frontier: biến `old` (UCS) hoặc `existing` (Greedy, A*)."""
+    return L["old"] if "old" in L else L.get("existing")
+
+
+def _old_info(old):
+    return {"old_cost": None if old is None else old.path_cost,
+            "old_prio": None if old is None else getattr(old, "priority", None)}
+
+
 class Recording:
     """Ghi lại một lần chạy thuật toán.
 
     events    danh sách sự kiện, mỗi sự kiện ứng với một dòng code vừa chạy
-    nodes     bảng các nút đã sinh và được giữ lại: state, parent (chỉ số nút cha), action, depth, cost (chi phí g)
+    nodes     bảng các nút đã sinh và được giữ lại: state, parent (chỉ số nút cha), action, depth, cost (chi phí g),
+              prio (độ ưu tiên trong frontier của Greedy / A*: h hoặc f = g + h)
     path      chỉ số các nút trên đường đi lời giải (từ gốc tới đích)
     solution  danh sách hành động của lời giải
     """
@@ -74,6 +85,7 @@ class Recording:
         self._eid, self._keep = {}, []      # id(Node) -> chỉ số trong bảng nút
         self.frontier, self.explored = [], []
         self.node_state, self.node_eid, self.node_depth = self.init, None, 0
+        self.root_prio = 0
         self.ckey = 0
         self.reset_view()
         self._run()
@@ -93,7 +105,7 @@ class Recording:
         parent = None if node.parent is None else self._eid[id(node.parent)]
         depth = 0 if parent is None else self.nodes[parent]["depth"] + 1
         self.nodes.append(dict(state=node.state, parent=parent, action=node.action, depth=depth,
-                               cost=getattr(node, "path_cost", 0)))
+                               cost=getattr(node, "path_cost", 0), prio=getattr(node, "priority", 0)))
         eid = len(self.nodes) - 1
         self._eid[id(node)] = eid
         self._keep.append(node)
@@ -111,10 +123,13 @@ class Recording:
         line = self.code[idx]
         m = re.search(r"(\w+)\(", line)
         node_cost = 0 if self.node_eid is None else self.nodes[self.node_eid]["cost"]
+        node_prio = 0 if self.node_eid is None else self.nodes[self.node_eid]["prio"]
         c = dict(line=line, call=m.group(1) if m else "", frontier_kind=self.info["frontier"],
                  optimal=self.info["optimal"], algo_name=self.info["name"], frontier_len=len(self.frontier),
                  action=self.act, solution=self.solution, is_goal=False, in_explored=False, in_frontier=False,
-                 node_cost=node_cost, child_cost=None if self.child is None else self.child[3], old_cost=None)
+                 node_cost=node_cost, child_cost=None if self.child is None else self.child[3], old_cost=None,
+                 prio_kind=self.info.get("prio"), node_prio=node_prio, root_prio=self.root_prio,
+                 child_prio=None if self.child is None else self.child[4], old_prio=None)
         c.update(extra)
         self.events.append(dict(
             line=idx, cap=narration.caption(role, c), dur=narration.duration(role, c), kind=KIND.get(role, "n"),
@@ -122,7 +137,7 @@ class Recording:
             frontier=tuple(self.frontier), explored=tuple(self.explored), tn=len(self.nodes),
             gate=tuple(self.gate), verdict=self.verdict, match=self.match, scan_match=self.scan_match,
             node_state=self.node_state, node_eid=self.node_eid, node_depth=self.node_depth,
-            node_cost=node_cost, path=self.path))
+            node_cost=node_cost, node_prio=node_prio, path=self.path))
 
     # ---------------- chạy thuật toán dưới sys.settrace ----------------
 
@@ -212,7 +227,8 @@ class Recording:
             self.emit(idx, role, {})
         elif role == "make_child":
             self.ckey += 1
-            self.child = (L["child"].state, self._eid[id(L["node"])], self.ckey, L["child"].path_cost)
+            self.child = (L["child"].state, self._eid[id(L["node"])], self.ckey, L["child"].path_cost,
+                          getattr(L["child"], "priority", 0))
             pmod = PROBLEMS[self.problem_id]
             self.emit(idx, role, {"describe": pmod.describe_action(L["action"])})
         elif role == "flag_false":
@@ -249,19 +265,19 @@ class Recording:
             if goal:
                 self.path, self.solution = self.chain(self._eid[id(L["node"])])
         elif role == "find_old":
-            old = L["old"]
+            old = _old(L)
             self.scan_match = self.match = None if old is None else self._eid[id(old)]
             self.gate[1] = old is not None
-            self.emit(idx, role, {"old_cost": None if old is None else old.path_cost})
+            self.emit(idx, role, _old_info(old))
         elif role == "check_old":
-            old = L["old"]
+            old = _old(L)
             in_explored = L["child"].state in L["explored"]
             self.gate[0] = in_explored
             if in_explored:
                 self.verdict = "dup"
             elif old is None:
                 self.verdict = "ok"
-            self.emit(idx, role, {"in_explored": in_explored, "old_cost": None if old is None else old.path_cost})
+            self.emit(idx, role, dict(_old_info(old), in_explored=in_explored))
         elif role == "better":
             old = L["old"]
             better = old is not None and old.path_cost > L["child"].path_cost
@@ -269,6 +285,22 @@ class Recording:
             self.emit(idx, role, {"old_cost": None if old is None else old.path_cost})
         elif role == "replace":
             self._sync_frontier(L)
-            self.emit(idx, role, {"old_cost": L["old"].path_cost})
+            self.emit(idx, role, _old_info(_old(L)))
+        # ----- các dòng riêng của Greedy / A* (hàng đợi ưu tiên theo node.priority) -----
+        elif role == "root_prio":
+            self.root_prio = L["node"].priority
+            self.emit(idx, role, {})
+        elif role == "child_prio":
+            self.child = self.child[:4] + (L["child"].priority,)
+            self.emit(idx, role, {})
+        elif role == "has_old":
+            old = _old(L)
+            if old is None:
+                self.verdict = "dup"
+            self.emit(idx, role, _old_info(old))
+        elif role == "better_prio":
+            old = _old(L)
+            self.verdict = "replace" if L["child"].priority < old.priority else "dup"
+            self.emit(idx, role, _old_info(old))
         else:
             self.emit(idx, role, {})
