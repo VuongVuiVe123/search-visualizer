@@ -242,8 +242,8 @@ def result_vacuum(state, action):
 
 def step_cost_vacuum(state, action):
     if action == "Suck":
-        return 2
-    return 1
+        return 1
+    return 2
 
 
 def h_vacuum(state, goal):
@@ -256,8 +256,8 @@ def h_vacuum(state, goal):
 
 def move_cost_vacuum(prev_state, state):
     if prev_state[0] != state[0]:
-        return 1
-    return 2
+        return 2
+    return 1
 
 
 def make_problem(initial_state=INITIAL_STATE, goal_state=GOAL_STATE):

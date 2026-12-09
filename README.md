@@ -51,7 +51,7 @@ desktop/                 ④ GIAO DIỆN PYGAME (chạy local, dùng để nộp
   8puzzle_dls.py         DLS cho 8-puzzle: MỘT TỆP tự chứa, cùng cách chia PHẦN 1 LOGIC / PHẦN 2 GIAO DIỆN
   vacuum_dls.py          DLS cho robot hút bụi: cùng cách chia
   8puzzle_ids_greedy_astar.py  IDS + Greedy + A* cho 8-puzzle trong MỘT TỆP tự chứa (đổi thuật toán bằng tab / phím Tab)
-  vacuum_ids_greedy_astar.py   IDS + Greedy + A* cho robot hút bụi (chi phí như notebook: Suck 2, Left/Right 1)
+  vacuum_ids_greedy_astar.py   IDS + Greedy + A* cho robot hút bụi (chi phí như bản UCS: Suck 1, Left/Right 2)
   8puzzle_pygame.py      bản BFS / DFS / UCS dùng chung core/ problems/ tracing/ (một tệp, vừa vẽ vừa điều khiển)
   vacuum_pygame.py       như trên, cho robot hút bụi
 
