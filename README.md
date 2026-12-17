@@ -1,6 +1,7 @@
 # Search Visualizer
 
-Trực quan hóa thuật toán tìm kiếm (BFS, DFS, UCS, DLS, IDS, Greedy, A*, Hill Climbing, Simulated Annealing, RBFS) trên hai bài toán: **8-puzzle** và **robot hút bụi nhiều phòng**.
+Trực quan hóa thuật toán tìm kiếm (BFS, DFS, UCS, DLS, IDS, Greedy, A*, Hill Climbing, Simulated Annealing, RBFS,
+AND-OR Search, Local Beam Search) trên hai bài toán: **8-puzzle** và **robot hút bụi nhiều phòng**.
 Mỗi dòng code đang chạy sáng lên và hiện đúng thứ nó làm trên hình (frontier, explored, bảng node).
 
 Thuật toán viết gọn trong `core/` (`Node`, `child_node`, `solution`, `Stack`/`push`/`pop`, `Problem`, `DFS(problem)`);
@@ -11,7 +12,7 @@ giao diện chạy **chính hàm đó** và ghi lại từng dòng, không có b
 ```
 core/                    ① THUẬT TOÁN (không có giao diện)
   node.py                Node (có path_cost = chi phí g), child_node, solution
-  problem.py             Problem (có step_cost, heuristic, value), is_goal
+  problem.py             Problem (có step_cost, heuristic, value, results, random_state), is_goal
   data_structures.py     Stack / push / pop (DFS), Queue / enqueue / dequeue (BFS), is_empty
   priority_queue.py      PriorityQueue / push / pop theo chi phí g (UCS)
   best_first.py          PriorityQueue / push / pop theo node.priority, h_value, find_in_frontier (Greedy, A*)
@@ -27,8 +28,10 @@ core/                    ① THUẬT TOÁN (không có giao diện)
     hill_climbing.py     def HILL_CLIMBING(problem), highest_valued_successor (leo đồi dốc nhất)
     simulated_annealing.py  def SIMULATED_ANNEALING(problem, schedule), schedule (luyện kim mô phỏng)
     rbfs.py              def RBFS(problem), RBFS_RECURSIVE, find_best, second_lowest_f (đệ quy theo f, có f_limit)
+    and_or.py            def AND_OR_SEARCH(problem), OR_SEARCH, AND_SEARCH, GOAL_TEST (kế hoạch có điều kiện)
+    local_beam.py        def LOCAL_BEAM_SEARCH(problem, k), all_successors, k_best (giữ k trạng thái cùng lúc)
     __init__.py          ALGORITHMS = danh sách thuật toán; LIMITED_ALGORITHMS = DLS (cần thêm tham số limit);
-                         LOCAL_ALGORITHMS = Hill, SA; RECURSIVE_ALGORITHMS = RBFS
+                         LOCAL_ALGORITHMS = Hill, SA; RECURSIVE_ALGORITHMS = RBFS; BELIEF_ALGORITHMS = AND-OR, Beam
 
 problems/                ② BÀI TOÁN
   puzzle8.py             trạng thái đầu / đích / bài mẫu (DLS_PRESETS kèm giới hạn), find_blank, actions_8puzzle, result_8puzzle, step_cost_8puzzle
@@ -41,6 +44,7 @@ tracing/                 ③ CẦU NỐI thuật toán ↔ giao diện (không c
   ids_tracer.py          như dls_tracer.py cho IDS: thêm vòng lặp depth, mỗi vòng dựng lại cây từ nút gốc
   local_tracer.py        ghi từng dòng của Hill Climbing (3 hàm) và SA (seed cố định để chạy lại y hệt)
   rbfs_tracer.py         ghi từng dòng của RBFS: ngăn xếp lời gọi, f_limit, f của mỗi nút thay đổi khi quay lui
+  belief_tracer.py       ghi từng dòng của AND-OR (cây lời gọi OR / AND, kế hoạch) và Local Beam (k trạng thái mỗi vòng)
   narration.py           lời thuyết minh tiếng Việt cho từng dòng code
   algorithm_info.py      tên, màu, giới hạn số nút của từng thuật toán
   stats.py               đếm nhanh số bước / số nút, tạo bài ngẫu nhiên
@@ -51,6 +55,7 @@ web/                     ④ GIAO DIỆN WEB (chỉ vẽ)
                          (DLS: khung CALL STACK + nút giới hạn độ sâu − / +, khung CUTOFF)
   shared/local.js        khung riêng cho Hill (SUCCESSORS, PATH), SA (biểu đồ VALUE / T, NHIỆT ĐỘ, TRAIL),
                          RBFS (CALL STACK kèm f_limit, SUCCESSORS kèm f)
+  shared/belief.js       khung riêng cho AND-OR (PATH, KẾT QUẢ, kế hoạch có điều kiện) và Beam (STATES, SUCCESSORS)
   puzzle8/               trang + view.js (vẽ bàn cờ 3x3)
   vacuum/                trang + view.js (vẽ ngôi nhà isometric)
   manifest.json          danh sách tệp Python trình duyệt cần nạp
@@ -63,6 +68,8 @@ desktop/                 ④ GIAO DIỆN PYGAME (chạy local, dùng để nộp
   vacuum_ids_greedy_astar.py   IDS + Greedy + A* cho robot hút bụi (chi phí như bản UCS: Suck 1, Left/Right 2)
   8puzzle_hill_sa_rbfs.py      Hill Climbing + Simulated Annealing + RBFS cho 8-puzzle trong MỘT TỆP tự chứa
   vacuum_hill_sa_rbfs.py       Hill Climbing + Simulated Annealing + RBFS cho robot hút bụi
+  8puzzle_andor_beam.py        AND-OR Search + Local Beam Search cho 8-puzzle trong MỘT TỆP tự chứa
+  vacuum_andor_beam.py         AND-OR Search + Local Beam Search cho robot hút bụi
   8puzzle_pygame.py      bản BFS / DFS / UCS dùng chung core/ problems/ tracing/ (một tệp, vừa vẽ vừa điều khiển)
   vacuum_pygame.py       như trên, cho robot hút bụi
 
@@ -118,6 +125,10 @@ Quy tắc: tầng sau chỉ được dùng tầng trước. `core/` không biế
 | VALUE của từng bài (Hill, SA dùng; càng lớn càng tốt, đích = 0) | `problems/puzzle8.py`, `problems/vacuum.py` | `value_8puzzle`, `value_vacuum` |
 | Bài mẫu Hill / SA (kèm seed) / RBFS | `problems/puzzle8.py` (robot: `problems/vacuum.py`) | `PRESETS["hill"]`... (robot: `ALGO_PRESETS`) |
 | Bản desktop Hill / SA / RBFS: thuật toán, bài mẫu, ghi từng dòng | `desktop/8puzzle_hill_sa_rbfs.py` (robot: `vacuum_hill_sa_rbfs.py`) | `HILL_CLIMBING`, `SARecorder`, `RBFSRecorder`, `PRESETS` |
+| Hàm AND-OR / Local Beam | `core/algorithms/and_or.py`, `local_beam.py` | `def AND_OR_SEARCH`, `def LOCAL_BEAM_SEARCH` |
+| Môi trường không tất định (AND-OR) và trạng thái ngẫu nhiên (Beam) | `problems/puzzle8.py`, `problems/vacuum.py` | `results_8puzzle`, `results_vacuum`, `results_vacuum_2`, `random_state_...` |
+| Bài mẫu AND-OR (kèm kiểu môi trường) / Beam (kèm seed) | `problems/puzzle8.py` (robot: `problems/vacuum.py`) | `PRESETS["andor"]`, `PRESETS["beam"]` (robot: `ALGO_PRESETS`) |
+| Bản desktop AND-OR / Beam: thuật toán, bài mẫu, ghi từng dòng | `desktop/8puzzle_andor_beam.py` (robot: `vacuum_andor_beam.py`) | `AND_OR_SEARCH`, `AndOrRecorder`, `BeamRecorder`, `PRESETS` |
 
 ## Chạy thử
 
@@ -134,10 +145,13 @@ python run_console.py astar puzzle8  # A*, 8-puzzle (in thêm chi phí g); greed
 python run_console.py hill puzzle8   # Hill Climbing (in đường leo, VALUE từng bước)
 python run_console.py sa puzzle8 5   # Simulated Annealing với random.seed(5)
 python run_console.py rbfs vacuum    # RBFS (in thêm chi phí g)
+python run_console.py andor vacuum   # AND-OR, in kế hoạch có điều kiện (thêm slip / erratic để đổi môi trường)
+python run_console.py beam puzzle8 1 # Local Beam Search k = 3 với random.seed(1)
 ```
 
-Phím tắt trên web: H / S / F chọn Hill / SA / RBFS. SA dùng random nên mỗi bài mẫu đi kèm một seed cố định;
-"Ngẫu nhiên" chọn cả bài lẫn seed mới.
+Phím tắt trên web: H / S / F chọn Hill / SA / RBFS, O / K chọn AND-OR / Beam. SA và Beam dùng random nên mỗi bài mẫu
+đi kèm một seed cố định; "Ngẫu nhiên" chọn cả bài lẫn seed mới. Beam không dùng trạng thái đầu: nó tự sinh k trạng thái
+ngẫu nhiên. AND-OR: nút "Xem kế hoạch" đổi bảng node thành kế hoạch có điều kiện (in như notebook).
 
 Phím tắt trong app: B / D / U chọn BFS / DFS / UCS.
 

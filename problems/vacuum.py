@@ -42,6 +42,18 @@ ALGO_PRESETS = {
         ("3 phòng", ("C", "D", "D", "C"), ("A", "C", "C", "C")),
         ("4 phòng", ("C", "D", "D", "D", "C"), ("A", "C", "C", "C", "C")),
     ],
+    # AND-OR: phần tử thứ 4 là kiểu môi trường: "slip" = hành động có thể không có tác dụng (results_vacuum),
+    # "erratic" = Suck thất thường, có khi hút sạch cả phòng bên cạnh (results_vacuum_2)
+    "andor": [
+        ("trơn trượt", INITIAL_STATE, GOAL_STATE, "slip"),
+        ("Suck lỗi", INITIAL_STATE, GOAL_STATE, "erratic"),
+        ("3 phòng", ("A", "D", "D", "D"), ("C", "C", "C", "C"), "erratic"),
+    ],
+    "beam": [                                   # phần tử thứ 4 là seed: Beam tự sinh k trạng thái đầu ngẫu nhiên
+        ("2 phòng", INITIAL_STATE, GOAL_STATE, 2),
+        ("3 phòng", ("A", "D", "D", "D"), ("C", "C", "C", "C"), 7),
+        ("4 phòng", ("B", "D", "D", "D", "D"), ("D", "C", "C", "C", "C"), 7),
+    ],
 }
 
 # Bài mẫu riêng cho DLS(problem, limit): (nhãn, trạng thái đầu, trạng thái đích, giới hạn độ sâu limit).
@@ -134,12 +146,57 @@ VALUE_HINT = "VALUE = - số vị trí khác đích, tính cả chỗ robot đ�
 
 
 # =====================================================================
-# 5. TẠO PROBLEM: Problem(initial, goal, actions_vacuum, result_vacuum, step_cost_vacuum, h_vacuum, value_vacuum)
+# 4d. MÔI TRƯỜNG KHÔNG TẤT ĐỊNH (AND-OR Search dùng): results trả về DANH SÁCH trạng thái có thể xảy ra
+#     results_vacuum    hành động có thể không có tác dụng (robot đứng nguyên)
+#     results_vacuum_2  Suck thất thường: hút phòng đang đứng, có khi hút sạch luôn phòng bên cạnh
 # =====================================================================
 
-def make_problem(initial_state=INITIAL_STATE, goal_state=GOAL_STATE):
+def results_vacuum(state, action):
+    new_state = result_vacuum(state, action)
+    if new_state == state:
+        return [state]
+    return [state, new_state]
+
+
+def results_vacuum_2(state, action):
+    new_state = result_vacuum(state, action)
+    if action == "Suck":
+        both = list(new_state)
+        k = chi_so_phong(state[0])
+        if k > 1:
+            both[k - 1] = "C"
+        if k < len(state) - 1:
+            both[k + 1] = "C"
+        both = tuple(both)
+        if new_state == state:
+            return [state]
+        if both == new_state:
+            return [new_state]
+        return [new_state, both]
+    return [new_state]
+
+
+RESULTS = {"slip": results_vacuum, "erratic": results_vacuum_2}
+MODEL_TEXT = {"slip": "hành động có thể không có tác dụng", "erratic": "Suck có khi hút sạch luôn phòng bên cạnh"}
+
+
+# =====================================================================
+# 4e. TRẠNG THÁI NGẪU NHIÊN (Local Beam Search dùng): robot ở phòng bất kỳ, mỗi phòng bẩn hoặc sạch
+# =====================================================================
+
+def random_state_vacuum(n=2):
+    return (random.choice([ten_phong(k) for k in range(1, n + 1)]),) + tuple(random.choice(["D", "C"]) for _ in range(n))
+
+
+# =====================================================================
+# 5. TẠO PROBLEM: Problem(initial, goal, actions_vacuum, result_vacuum, ..., results, random_state)
+#    model: kiểu môi trường cho AND-OR, "erratic" (mặc định) hoặc "slip"
+# =====================================================================
+
+def make_problem(initial_state=INITIAL_STATE, goal_state=GOAL_STATE, model=None):
+    n = len(goal_state) - 1
     return Problem(tuple(initial_state), tuple(goal_state), actions_vacuum, result_vacuum, step_cost_vacuum, h_vacuum,
-                   value_vacuum)
+                   value_vacuum, RESULTS.get(model, results_vacuum_2), lambda: random_state_vacuum(n))
 
 
 # =====================================================================

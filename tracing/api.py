@@ -4,18 +4,19 @@ Bên JavaScript gọi các hàm này trong web/shared/engine.js (đối tượng
 """
 import json
 
-from core.algorithms import (ALGORITHMS, DEEPENING_ALGORITHMS, LIMITED_ALGORITHMS, LOCAL_ALGORITHMS, ORDER,
-                             RECURSIVE_ALGORITHMS)
+from core.algorithms import (ALGORITHMS, BEAM_K, BELIEF_ALGORITHMS, DEEPENING_ALGORITHMS, LIMITED_ALGORITHMS,
+                             LOCAL_ALGORITHMS, ORDER, RECURSIVE_ALGORITHMS)
 from problems import PROBLEMS
-from tracing import dls_tracer, ids_tracer, local_tracer, rbfs_tracer
-from tracing.algorithm_info import (ALGORITHM_INFO, DEEPENING_ALGORITHM_INFO, LIMITED_ALGORITHM_INFO,
-                                    LOCAL_ALGORITHM_INFO)
+from tracing import belief_tracer, dls_tracer, ids_tracer, local_tracer, rbfs_tracer
+from tracing.algorithm_info import (ALGORITHM_INFO, BELIEF_ALGORITHM_INFO, DEEPENING_ALGORITHM_INFO,
+                                    LIMITED_ALGORITHM_INFO, LOCAL_ALGORITHM_INFO)
+from tracing.belief_tracer import AndOrRecording, BeamRecording
 from tracing.dls_tracer import DLSRecording
 from tracing.ids_tracer import IDSRecording
 from tracing.local_tracer import HillRecording, SARecording
 from tracing.rbfs_tracer import RBFSRecording
-from tracing.stats import (fit_limit, quick, quick_deepening, quick_limited, quick_local, random_deepening,
-                           random_initial, random_limited, random_local, shallowest)
+from tracing.stats import (fit_limit, quick, quick_belief, quick_deepening, quick_limited, quick_local, random_belief,
+                           random_deepening, random_initial, random_limited, random_local, shallowest)
 
 MODES = dict(LOCAL_ALGORITHMS, **RECURSIVE_ALGORITHMS)      # các thuật toán vẽ theo kiểu riêng: hill, sa, rbfs
 from tracing.tracer import Recording, algorithm_code, take_line
@@ -55,6 +56,12 @@ def algos_json(_arg=""):
                             sig=f"{MODES[key].__name__}(problem{', schedule' if key == 'sa' else ''})",
                             gateCol=[[list(c) for c in pair] for pair in info["gate_col"]], replay=info["replay"],
                             nodeLabel=info["node_label"], table=info["table"])
+        elif key in BELIEF_ALGORITHMS:
+            info = BELIEF_ALGORITHM_INFO[key]
+            out[key] = dict(_info_json(info), code=belief_tracer.CODE[key], takeLine=belief_tracer.NODE_LINE[key],
+                            mode=info["mode"], sig=f"{BELIEF_ALGORITHMS[key].__name__}(problem{', k' if key == 'beam' else ''})",
+                            gateCol=[[list(c) for c in pair] for pair in info["gate_col"]], replay=info["replay"],
+                            nodeLabel=info["node_label"], table=info["table"], k=BEAM_K)
     return json.dumps(out, ensure_ascii=False)
 
 
@@ -75,6 +82,8 @@ def problem_json(arg):
 
 def record_json(arg):
     pid, algo, init, goal, limit = json.loads(arg)
+    if algo in BELIEF_ALGORITHMS:
+        return _record_belief(pid, algo, init, goal, limit)
     if algo in MODES:
         return _record_mode(pid, algo, init, goal, limit)
     if algo in LIMITED_ALGORITHMS:
@@ -201,11 +210,63 @@ def _record_mode(pid, algo, init, goal, seed):
     return json.dumps(out, separators=(",", ":"), ensure_ascii=False)
 
 
+def _record_belief(pid, algo, init, goal, param):
+    """AND-OR và Local Beam Search. Các khung dưới dùng lại chỗ frontier / explored:
+        AND-OR  frontier = ngăn xếp OR (path + state),   explored = các kết quả của hành động đang xét (states của
+                AND_SEARCH), outsSt = "ok" / "fail" / null cho từng kết quả; planLines = kế hoạch in theo dòng
+        Beam    frontier = k trạng thái của vòng đang chạy, explored = successors gom được, picked = các nút k_best đã chọn
+    param: kiểu môi trường với AND-OR (robot hút bụi: "slip" / "erratic"), seed của random với Beam."""
+    pmod = PROBLEMS[pid]
+    problem = pmod.make_problem(init, goal, param if algo == "andor" else None)
+    out = {"seed": param}
+    if algo == "andor":
+        rec = AndOrRecording(pid, problem, cap=2 * BELIEF_ALGORITHM_INFO["andor"]["limit"])
+        r = rec.result
+        out.update(planLines=rec.lines, result="failure" if r == "failure" else ("empty" if len(r) == 0 else "plan"),
+                   replay=rec.replay_states, model=getattr(pmod, "MODEL_TEXT", {}).get(param or "erratic")
+                   if pid == "vacuum" else "ô trống có thể trượt hụt (đứng yên)")
+    else:
+        param = 1 if param is None else param
+        rec = BeamRecording(pid, problem, param)
+        out.update(seed=param, k=rec.k, found=rec.found is not None)
+    events = []
+    for e in rec.events:
+        ch = e["child"]
+        ev = {
+            "line": e["line"], "cap": e["cap"], "dur": e["dur"], "kind": e["kind"], "act": e["act"],
+            "child": None if ch is None else {"state": ch[0], "key": ch[1]},
+            "childEid": e["child_eid"], "tn": e["tn"], "gate": e["gate"], "verdict": e["verdict"],
+            "match": None, "scanMatch": None, "nodeState": e["node_state"], "nodeEid": e["node_eid"],
+            "nodeDepth": e.get("node_depth", 0), "nodeCost": 0, "path": e["path"],
+            "nodeTitle": e["node_title"], "childTitle": e["child_title"],
+        }
+        if algo == "andor":
+            ev.update(frontier=e["stack"], explored=e["outs"], outsSt=e["outs_st"], ors=e["ors"])
+        else:
+            ev.update(frontier=e["beam"], explored=e["pool"], picked=e["picked"], round=e["round"],
+                      nodeVal=e["node_val"], childVal=e["child_val"], bestVal=e["best_val"])
+        events.append(ev)
+    nodes = []
+    for n in rec.nodes:
+        nd = {"state": n["state"], "parent": n["parent"], "action": n["action"], "depth": n["depth"]}
+        if algo == "andor":
+            nd.update(ret=n["ret"], retAt=n["ret_at"], k=n["k"], n=n["n"])
+        else:
+            nd["value"] = n["value"]
+        nodes.append(nd)
+    out.update(events=events, solution=rec.solution, nodes=nodes)
+    return json.dumps(out, separators=(",", ":"), ensure_ascii=False)
+
+
 def quick_json(arg):
     """[số bước, số nút đã mở] hoặc null nếu bài quá lớn.
     Với DLS: [số bước, số nút đã sinh, giới hạn nhỏ nhất tìm thấy lời giải] hoặc null.
     Với IDS: [số bước, số nút đã sinh qua mọi vòng, depth của vòng tìm thấy lời giải] hoặc null."""
     pid, algo, init, goal, *seed = json.loads(arg)
+    if algo in BELIEF_ALGORITHMS:   # [số bước, số nút, câu nhận xét, có kết quả không] hoặc null (AND-OR quá lớn)
+        param = seed[0] if seed else None
+        problem = PROBLEMS[pid].make_problem(init, goal, param if algo == "andor" else None)
+        return json.dumps(quick_belief(algo, problem, param), ensure_ascii=False)
     problem = PROBLEMS[pid].make_problem(init, goal)
     if algo in MODES:          # [số bước, số nút, câu nhận xét, có tới đích không] hoặc null (RBFS quá lớn)
         return json.dumps(quick_local(algo, problem, (seed[0] if seed and seed[0] is not None else 1)),
@@ -238,6 +299,8 @@ def random_json(arg):
     """Trả về [trạng thái đầu, trạng thái đích] (DLS: thêm giới hạn độ sâu);
     nếu không đưa đích thì bài toán tự chọn đích ngẫu nhiên."""
     pid, algo, goal = json.loads(arg)
+    if algo in BELIEF_ALGORITHMS:                           # [đầu, đích, seed (Beam) / kiểu môi trường (AND-OR)]
+        return json.dumps(list(random_belief(pid, algo, goal)))
     if algo in MODES:                                       # [đầu, đích, seed (chỉ SA, còn lại null)]
         return json.dumps(list(random_local(pid, algo, goal)))
     if algo in LIMITED_ALGORITHMS:

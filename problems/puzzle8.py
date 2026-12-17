@@ -67,6 +67,16 @@ PRESETS = {
         ("chi phí 8", ((0, 2, 3), (1, 8, 5), (4, 7, 6))),
         ("chi phí 10", ((4, 1, 2), (7, 5, 3), (8, 0, 6))),
     ],
+    "andor": [                                  # như notebook: ô trống có thể trượt hụt nên chỉ bài đã ở đích có kế hoạch
+        ("bài 1", INITIAL_STATE, GOAL_STATE, None),
+        ("bài 2", ((1, 2, 3), (4, 5, 6), (7, 0, 8)), GOAL_STATE, None),
+        ("đã ở đích", GOAL_STATE, GOAL_STATE, None),
+    ],
+    "beam": [                                   # (nhãn, đầu, đích, seed): Beam tự sinh k trạng thái đầu ngẫu nhiên
+        ("seed 1", INITIAL_STATE, GOAL_STATE, 1),
+        ("seed 3", INITIAL_STATE, GOAL_STATE, 3),
+        ("seed 11", INITIAL_STATE, GOAL_STATE, 11),
+    ],
 }
 DEFAULT_PRESET = 1   # bài mẫu được mở sẵn khi vào trang (đếm từ 0)
 
@@ -181,11 +191,37 @@ VALUE_HINT = "VALUE = - số ô đặt sai chỗ"
 # 5. TẠO PROBLEM: Problem(initial, goal, actions_8puzzle, result_8puzzle, step_cost_8puzzle, h_8puzzle, value_8puzzle)
 # =====================================================================
 
-def make_problem(initial_state=INITIAL_STATE, goal_state=GOAL_STATE):
+# =====================================================================
+# 4d. MÔI TRƯỜNG KHÔNG TẤT ĐỊNH (AND-OR Search dùng): ô trống có thể trượt hụt, đứng yên chỗ cũ
+# =====================================================================
+
+def results_8puzzle(state, action):
+    new_state = result_8puzzle(state, action)
+    return [state, new_state]
+
+
+# =====================================================================
+# 4e. TRẠNG THÁI NGẪU NHIÊN (Local Beam Search dùng): đi ngẫu nhiên 8 bước từ đích
+# =====================================================================
+
+def random_state_8puzzle(goal=GOAL_STATE):
+    state = goal
+    for step in range(8):
+        action = random.choice(actions_8puzzle(state))
+        state = result_8puzzle(state, action)
+    return state
+
+
+# =====================================================================
+# 5. TẠO PROBLEM: Problem(initial, goal, actions_8puzzle, result_8puzzle, ..., results_8puzzle, random_state)
+#    model: kiểu môi trường không tất định cho AND-OR (8-puzzle chỉ có một kiểu: trượt hụt), bỏ qua
+# =====================================================================
+
+def make_problem(initial_state=INITIAL_STATE, goal_state=GOAL_STATE, model=None):
     initial_state = tuple(tuple(row) for row in initial_state)
     goal_state = tuple(tuple(row) for row in goal_state)
     return Problem(initial_state, goal_state, actions_8puzzle, result_8puzzle, step_cost_8puzzle, h_8puzzle,
-                   value_8puzzle)
+                   value_8puzzle, results_8puzzle, lambda: random_state_8puzzle(goal_state))
 
 
 # =====================================================================

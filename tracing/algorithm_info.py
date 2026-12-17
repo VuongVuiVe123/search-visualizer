@@ -73,3 +73,20 @@ LOCAL_ALGORITHM_INFO = {
                  replay="Chạy lời giải", node_label="Lời gọi kế", hotkey="f",
                  table="node theo độ sâu  (số ở góc = f, đổi khi quay lui)"),
 }
+
+CYAN = (86, 214, 230)
+
+# AND-OR Search (môi trường không tất định, trả về kế hoạch có điều kiện) và Local Beam Search (k trạng thái).
+# limit của AND-OR: số lời gọi OR_SEARCH tối đa để còn trình chiếu được.
+BELIEF_ALGORITHM_INFO = {
+    "andor": dict(name="AND-OR", full="AND-OR Search", l1="Kế hoạch", l2="môi trường không tất định",
+                  color=(90, 230, 190), limit=150, frontier="recursion", optimal=False, cost=False, mode="andor",
+                  gates=("GOAL_TEST(problem, state) ?", "state in path ?"), gate_col=((GOLD, MUTED), (RED, GREEN)),
+                  replay="Xem kế hoạch", node_label="Lời gọi kế", hotkey="o",
+                  table="cây AND-OR theo độ sâu  (góc = hành động dẫn tới)"),
+    "beam": dict(name="Beam", full="Local Beam Search", l1="Chùm k", l2="giữ k trạng thái tốt nhất",
+                 color=(230, 232, 245), limit=None, frontier="local", optimal=False, cost=False, mode="beam",
+                 gates=("is_goal(problem, state) ?", "VALUE state > VALUE top ?"), gate_col=((GOLD, MUTED), (GREEN, MUTED)),
+                 replay="Chạy đường đi", node_label="Vòng kế", hotkey="k",
+                 table="từng vòng: k trạng thái, rồi successors  (góc = VALUE)"),
+}

@@ -3,13 +3,14 @@ và tạo bài ngẫu nhiên vừa sức trình chiếu. Vẫn dùng đúng hàm
 """
 import random
 
-from core.algorithms import (ALGORITHMS, DEEPENING_ALGORITHMS, LIMITED_ALGORITHMS, LOCAL_ALGORITHMS,
-                             RECURSIVE_ALGORITHMS, schedule)
+from core.algorithms import (ALGORITHMS, AND_OR_SEARCH, BEAM_K, DEEPENING_ALGORITHMS, LIMITED_ALGORITHMS,
+                             LOCAL_ALGORITHMS, LOCAL_BEAM_SEARCH, RECURSIVE_ALGORITHMS, schedule)
+from core.algorithms.and_or import failure
 from core.local_search import value_of
 from core.problem import Problem, is_goal
 from problems import PROBLEMS
-from tracing.algorithm_info import (ALGORITHM_INFO, DEEPENING_ALGORITHM_INFO, LIMITED_ALGORITHM_INFO,
-                                    LOCAL_ALGORITHM_INFO)
+from tracing.algorithm_info import (ALGORITHM_INFO, BELIEF_ALGORITHM_INFO, DEEPENING_ALGORITHM_INFO,
+                                    LIMITED_ALGORITHM_INFO, LOCAL_ALGORITHM_INFO)
 
 
 class _TooBig(Exception):
@@ -227,3 +228,71 @@ def random_local(problem_id, algo_key, goal_state=None, tries=150):
     presets = pmod.PRESETS[algo_key] if isinstance(pmod.PRESETS, dict) else pmod.ALGO_PRESETS[algo_key]
     p = presets[0]
     return p[1], p[2] if len(p) > 2 else pmod.GOAL_STATE, seed
+
+
+# ---------------- AND-OR Search, Local Beam Search ----------------
+
+def plan_size(plan):
+    """Số hành động trong kế hoạch có điều kiện (đếm mọi nhánh)."""
+    if plan == failure or len(plan) == 0:
+        return 0
+    return 1 + sum(plan_size(sub) for sub in plan[1].values())
+
+
+def quick_belief(algo_key, problem, param=None, cap=None):
+    """Chạy nhanh AND-OR / Beam. Trả về [số bước, số nút, câu nhận xét, có kết quả không];
+    None nếu AND-OR phải gọi problem.results quá `cap` lần (mặc định: limit trong algorithm_info).
+    param: seed của random với Beam (AND-OR không dùng: kiểu môi trường đã nằm trong problem.results)."""
+    if algo_key == "beam":
+        seed = 1 if param is None else param
+        saved = random.getstate()
+        random.seed(seed)
+        try:
+            found, history = LOCAL_BEAM_SEARCH(problem, BEAM_K)
+        finally:
+            random.setstate(saved)
+        rounds = len(history) - 1
+        head = f"Beam không dùng trạng thái đầu: tự sinh k = {BEAM_K} trạng thái ngẫu nhiên (seed {seed}), "
+        if found is not None:
+            return [rounds, BEAM_K * len(history), head + f"tới ĐÍCH ở vòng {rounds}.", True]
+        return [rounds, BEAM_K * len(history), head + f"dừng sau {len(history)} vòng, chưa tới đích.", False]
+    cap = cap or BELIEF_ALGORITHM_INFO[algo_key]["limit"]
+    calls = 0
+
+    def counting_results(state, action):
+        nonlocal calls
+        calls += 1
+        if calls > cap:
+            raise _TooBig
+        return problem.results(state, action)
+
+    counted = Problem(problem.initial_state, problem.goal_condition, problem.actions, problem.result,
+                      problem.step_cost, problem.heuristic, problem.value, counting_results, problem.random_state)
+    try:
+        plan = AND_OR_SEARCH(counted)
+    except (_TooBig, RecursionError):
+        return None
+    if plan == failure:
+        return [0, calls, "AND-OR trả về failure: không có kế hoạch nào chắc chắn tới đích.", False]
+    if len(plan) == 0:
+        return [0, calls, "Trạng thái đầu đã là đích: empty_plan.", True]
+    n = plan_size(plan)
+    return [n, calls, f"AND-OR tìm được kế hoạch có điều kiện gồm {n} hành động, bắt đầu bằng «{plan[0]}».", True]
+
+
+def random_belief(problem_id, algo_key, goal_state=None, tries=150):
+    """Bài ngẫu nhiên cho AND-OR / Beam. Trả về (đầu, đích, tham số): seed với Beam,
+    kiểu môi trường với AND-OR ("erratic" với robot hút bụi, None với 8-puzzle)."""
+    pmod = PROBLEMS[problem_id]
+    if algo_key == "beam":
+        goal = tuple(goal_state) if goal_state is not None else pmod.random_goal()
+        return pmod.scramble(goal), goal, random.randint(2, 999)
+    model = "erratic" if problem_id == "vacuum" else None
+    cap = BELIEF_ALGORITHM_INFO[algo_key]["limit"] // 2
+    for _ in range(tries):
+        goal = tuple(goal_state) if goal_state is not None else pmod.random_goal()
+        init = pmod.scramble(goal)
+        if init != goal and quick_belief(algo_key, pmod.make_problem(init, goal, model), cap=cap) is not None:
+            return init, goal, model
+    p = pmod.ALGO_PRESETS[algo_key][1] if hasattr(pmod, "ALGO_PRESETS") else pmod.PRESETS[algo_key][0]
+    return p[1], p[2], p[3]

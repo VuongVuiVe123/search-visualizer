@@ -85,7 +85,10 @@ const View = {
   subtitle() { return "8-puzzle · từng dòng code sáng lên trên hình"; },
   anchors() { return { child: [this.childBoard.cx, this.childBoard.cy], node: [this.nodeBoard.cx, this.nodeBoard.cy] }; },
   drawCard(state, cx, cy, w, h, sc, al) { return drawCached("p8:" + sk(state), w, h, (g, pw, ph) => drawMiniBoard(g, pw, ph, state), cx, cy, sc, al); },
-  extraButtons(E) { return [{ w: 140, label: this.replay ? "Dừng" : E.algos[E.algo].replay || "Chạy lời giải", key: "replay", active: !!this.replay }]; },
+  extraButtons(E) {
+    if (E.mode === "andor") return [{ w: 140, label: E.showPlan ? "Ẩn kế hoạch" : "Xem kế hoạch", key: "replay", active: !!E.showPlan }];
+    return [{ w: 140, label: this.replay ? "Dừng" : E.algos[E.algo].replay || "Chạy lời giải", key: "replay", active: !!this.replay }];
+  },
   keys: { v: "replay" },
   press(key, E) { if (key === "replay") this.startReplay(E); },
   drawGoal(xr, E) {
@@ -109,8 +112,12 @@ const View = {
   },
   /* ---------- chạy lời giải: bàn cờ lớn trượt lần lượt từng nước từ đầu tới đích ---------- */
   startReplay(E) {
+    if (E.mode === "andor") { E.showPlan = !E.showPlan; return; }        // AND-OR: bảng đổi thành kế hoạch có điều kiện
     if (this.replay) { this.replay = null; return; }
-    if (!E.rec.solution.length) { E.toast = [E.mode ? "Chưa đi bước nào, không có gì để chạy." : "Chưa có lời giải để chạy.", 3]; return; }
+    if (!E.rec.solution.length) {
+      E.toast = [E.mode === "beam" ? "Beam chưa tới đích nên không có đường đi để chạy." : E.mode ? "Chưa đi bước nào, không có gì để chạy." : "Chưa có lời giải để chạy.", 3];
+      return;
+    }
     const path = E.replayPath();
     E.playing = false; E.seek(E.events.length - 1);
     this.replay = { states: path.map(e => E.rec.nodes[e].state), t: 0, step: 0.8, k: -1 };
@@ -138,7 +145,7 @@ const View = {
     if (this.replay) { this.drawReplay(E); return; }
     const r = { x: 1032, y: 92, w: 356, h: 540 }, nb = this.nodeBoard, cb = this.childBoard, vb = ev.verdict;
     panel(r, "nút đang xét", COL.orange);
-    T(E.nodeLabel(), nb.x - 2, nb.y - 20, { s: 15, b: 1, c: COL.orange });
+    T(E.nodeLabel(ev), nb.x - 2, nb.y - 20, { s: 15, b: 1, c: COL.orange });
     const [tag, tagCol] = E.nodeTag(ev);
     T(tag, r.x + r.w - 14, nb.y - 19, { s: 14, c: tagCol, a: "right" });
     nb.draw(COL.orange);
@@ -171,7 +178,7 @@ const View = {
     T("các nước tiếp theo", r.x + 24, by + 24, { s: 13, b: 1, c: COL.muted });
     const next = sol.slice(k, k + 12).map(a => ({ "Lên": "↑", "Xuống": "↓", "Trái": "←", "Phải": "→" }[a])).join("  ");
     T(next || "—", r.x + 24, by + 46, { s: 18, b: 1, c: COL.text });
-    T(`${E.mode === "hill" ? "Đường leo" : E.mode === "sa" ? "Đường đi" : "Lời giải"} ${n} bước · bấm "Dừng" hoặc phím V để thoát`, cx, r.y + r.h - 28, { s: 12, c: COL.muted, a: "center" });
+    T(`${E.mode === "hill" ? "Đường leo" : E.mode === "sa" || E.mode === "beam" ? "Đường đi" : "Lời giải"} ${n} bước · bấm "Dừng" hoặc phím V để thoát`, cx, r.y + r.h - 28, { s: 12, c: COL.muted, a: "center" });
   },
 
   /* ---------- hộp thoại tự đặt trạng thái đầu / đích ---------- */

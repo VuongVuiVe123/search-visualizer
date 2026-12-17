@@ -773,3 +773,226 @@ def rbfs_caption(role, c):
     if role == "return_result":
         return "return result, best.f: chuyển lời giải lên lời gọi phía trên."
     return c["line"].strip()
+
+
+# =====================================================================
+# AND-OR Search và Local Beam Search (tracing/belief_tracer.py)
+# =====================================================================
+
+AO_ROLES = [
+    ("ao_call", r"^return OR_SEARCH\(problem\.initial_state, problem, \[\]\)$"),
+]
+
+OR_ROLES = [
+    ("or_goal", r"^if GOAL_TEST\(problem, state\):$"),
+    ("or_empty", r"^return empty_plan$"),
+    ("or_cycle", r"^if state in path:$"),
+    ("or_fail", r"^return failure$"),          # dòng "return failure" thứ nhất (vòng lặp) đổi thành or_fail_cycle
+    ("or_for", r"^for action in problem\.actions\(state\):$"),
+    ("or_and", r"^plan = AND_SEARCH\(problem\.results\(state, action\), problem, path \+ \[state\]\)$"),
+    ("or_check", r"^if plan != failure:$"),
+    ("or_return", r"^return \[action, plan\]$"),
+]
+
+AND_ROLES = [
+    ("and_init", r"^conditional_plan = \{\}$"),
+    ("and_for", r"^for state in states:$"),
+    ("and_or", r"^plan = OR_SEARCH\(state, problem, path\)$"),
+    ("and_check", r"^if plan == failure:$"),
+    ("and_fail", r"^return failure$"),
+    ("and_set", r"^conditional_plan\[state\] = plan$"),
+    ("and_return", r"^return conditional_plan$"),
+]
+
+LB_ROLES = [
+    ("lb_init", r"^states = \[\]$"),
+    ("lb_fill", r"^while len\(states\) < k:$"),
+    ("lb_rand", r"^state = problem\.random_state\(\)$"),
+    ("lb_new", r"^if state not in states:$"),
+    ("lb_add", r"^states\.append\(state\)$"),
+    ("lb_hist", r"^history = \[\]$"),
+    ("lb_loops0", r"^loops = 0$"),
+    ("lb_loop", r"^while loops < max_loops:$"),
+    ("lb_record", r"^history\.append\(states\)$"),
+    ("lb_for", r"^for state in states:$"),
+    ("lb_goal", r"^if is_goal\(problem, state\):$"),
+    ("lb_found", r"^return state, history$"),
+    ("lb_succ", r"^successors = all_successors\(problem, states\)$"),
+    ("lb_empty", r"^if len\(successors\) == 0:$"),
+    ("lb_none", r"^return None, history$"),     # dòng "return None, history" cuối hàm đổi thành lb_end
+    ("lb_best", r"^states = k_best\(problem, successors, k\)$"),
+    ("lb_inc", r"^loops = loops \+ 1$"),
+]
+
+KB_ROLES = [
+    ("kb_copy", r"^remaining = successors\.copy\(\)$"),
+    ("kb_best0", r"^best = \[\]$"),
+    ("kb_while", r"^while len\(best\) < k and len\(remaining\) > 0:$"),
+    ("kb_top", r"^top = remaining\[0\]$"),
+    ("kb_for", r"^for state in remaining:$"),
+    ("kb_cmp", r"^if value_of\(problem, state\) > value_of\(problem, top\):$"),
+    ("kb_set", r"^top = state$"),
+    ("kb_pick", r"^best\.append\(top\)$"),
+    ("kb_remove", r"^remaining\.remove\(top\)$"),
+    ("kb_return", r"^return best$"),
+]
+
+BELIEF_DURATION = {
+    "ao_call_start": 1.0, "ao_end": 2.6, "or_goal": 0.8, "or_empty": 1.0, "or_cycle": 0.8, "or_fail_cycle": 1.0,
+    "or_for": 0.7, "or_and_start": 1.1, "or_and_end": 1.0, "or_check": 0.7, "or_return": 1.1, "or_fail": 1.1,
+    "and_init": 0.7, "and_for": 0.8, "and_or_start": 0.9, "and_or_end": 1.0, "and_check": 0.7, "and_fail": 1.0,
+    "and_set": 0.8, "and_return": 1.0,
+    "lb_init": 0.6, "lb_fill": 0.5, "lb_rand": 0.9, "lb_new": 0.6, "lb_add": 0.7, "lb_hist": 0.6, "lb_loops0": 0.5,
+    "lb_loop": 0.6, "lb_record": 0.7, "lb_for": 0.6, "lb_goal": 0.6, "lb_found": 2.4, "lb_succ_start": 0.9,
+    "lb_succ_end": 1.3, "lb_empty": 0.5, "lb_none": 1.4, "lb_best_start": 0.9, "lb_best_end": 1.3, "lb_inc": 0.6,
+    "lb_end": 2.4, "kb_copy": 0.6, "kb_best0": 0.5, "kb_while": 0.5, "kb_top": 0.7, "kb_for": 0.45, "kb_cmp": 0.55,
+    "kb_set": 0.6, "kb_pick": 0.9, "kb_remove": 0.5, "kb_return": 0.9,
+}
+
+
+def andor_caption(role, c):
+    act, n, i = c["act"], c["n_out"], c["i_out"]
+    if role == "ao_call_start":
+        return "AND_OR_SEARCH(problem): bắt đầu bằng OR_SEARCH(trạng thái đầu, problem, path = [])."
+    if role == "ao_end":
+        r = c["result"]
+        if r == "failure":
+            return "Kết quả: failure. Không có kế hoạch nào CHẮC CHẮN tới đích dù môi trường cho kết quả nào."
+        if r == []:
+            return "Kết quả: empty_plan. Trạng thái đầu đã là đích, không cần làm gì."
+        return f"Kết quả: kế hoạch có điều kiện, bắt đầu bằng «{r[0]}». Bấm \"Xem kế hoạch\" để xem đầy đủ."
+    if role == "or_goal":
+        if c["is_goal"]:
+            return f"GOAL_TEST(problem, state): ĐÚNG, {c['state_text']} là đích."
+        return f"GOAL_TEST(problem, state)? Chưa, {c['state_text']} chưa phải đích (độ sâu {c['depth']})."
+    if role == "or_empty":
+        return "return empty_plan: đã ở đích, nhánh này không cần làm gì thêm."
+    if role == "or_cycle":
+        if c["in_path"]:
+            return "if state in path: ĐÚNG, trạng thái này đã có trên nhánh đang xét → đi vòng, không chắc tới đích."
+        return f"if state in path? Không (path có {c['path_len']} trạng thái) → còn thử được."
+    if role == "or_fail_cycle":
+        return "return failure: lặp lại trạng thái cũ thì không bao giờ CHẮC CHẮN tới đích."
+    if role == "or_for":
+        if c["exhausted"]:
+            return "for action in problem.actions(state): đã thử hết hành động, không hành động nào dùng được."
+        return f"for action in problem.actions(state): thử hành động «{act}»."
+    if role == "or_and_start":
+        return (f"plan = AND_SEARCH(problem.results(state, «{act}»), ...): «{act}» có thể dẫn tới {n} trạng thái, "
+                "cần kế hoạch cho TẤT CẢ.")
+    if role == "or_and_end":
+        if c["ok"]:
+            return f"AND_SEARCH(...) trả về kế hoạch cho mọi kết quả của «{act}»."
+        return f"AND_SEARCH(...) trả về failure: có kết quả của «{act}» không tới đích được."
+    if role == "or_check":
+        if c["ok"]:
+            return f"if plan != failure: ĐÚNG → «{act}» dùng được."
+        return "if plan != failure? SAI → thử hành động khác."
+    if role == "or_return":
+        return f"return [action, plan]: làm «{act}», rồi tùy trạng thái gặp phải mà làm tiếp kế hoạch con."
+    if role == "or_fail":
+        return "return failure: không hành động nào cho kế hoạch chắc chắn tới đích."
+    if role == "and_init":
+        return f"conditional_plan = {{}}: kế hoạch cho từng kết quả của «{act}» ({n} kết quả)."
+    if role == "and_for":
+        if c["exhausted"]:
+            return f"for state in states: cả {n} kết quả đều đã có kế hoạch."
+        return f"for state in states: kết quả {i + 1}/{n} của «{act}» là {c['child_text']}."
+    if role == "and_or_start":
+        return "plan = OR_SEARCH(state, problem, path): tìm kế hoạch cho kết quả này (đệ quy)."
+    if role == "and_or_end":
+        if c["ok"]:
+            return "OR_SEARCH(...) trả về kế hoạch cho kết quả này."
+        return "OR_SEARCH(...) trả về failure cho kết quả này."
+    if role == "and_check":
+        if c["ok"]:
+            return "if plan == failure? SAI, kết quả này có kế hoạch."
+        return "if plan == failure: ĐÚNG → chỉ cần MỘT kết quả không có kế hoạch là cả hành động hỏng."
+    if role == "and_fail":
+        return f"return failure: «{act}» không dùng được."
+    if role == "and_set":
+        return f"conditional_plan[state] = plan: nếu gặp {c['child_text']} thì làm theo kế hoạch này."
+    if role == "and_return":
+        return f"return conditional_plan: có kế hoạch cho cả {n} kết quả của «{act}»."
+    return c["line"].strip()
+
+
+def beam_caption(role, c):
+    k, r, v = c["k"], c["round"], c["node_val"]
+    if role == "lb_init":
+        return f"states = []: danh sách {k} trạng thái (beam), ban đầu rỗng."
+    if role == "lb_fill":
+        if c["exhausted"]:
+            return f"while len(states) < k: đã đủ {k} trạng thái ban đầu."
+        return f"while len(states) < k: mới có {c['n_beam']}/{k} trạng thái."
+    if role == "lb_rand":
+        return f"state = problem.random_state(): sinh NGẪU NHIÊN một trạng thái, VALUE = {c['child_val']}."
+    if role == "lb_new":
+        if c["new"]:
+            return "if state not in states: ĐÚNG, trạng thái mới."
+        return "if state not in states? SAI, trùng trạng thái đã có → bỏ, sinh cái khác."
+    if role == "lb_add":
+        return f"states.append(state): giờ có {c['n_beam']} trạng thái."
+    if role == "lb_hist":
+        return "history = []: lưu k trạng thái của từng vòng."
+    if role == "lb_loops0":
+        return "loops = 0: đếm số vòng."
+    if role == "lb_loop":
+        if c["exhausted"]:
+            return f"while loops < max_loops: đã chạy đủ {c['max_loops']} vòng → dừng."
+        return f"while loops < max_loops: vòng {r} (tối đa {c['max_loops']} vòng)."
+    if role == "lb_record":
+        return f"history.append(states): ghi {k} trạng thái của vòng {r}."
+    if role == "lb_for":
+        if c["exhausted"]:
+            return "for state in states: không trạng thái nào là đích."
+        return f"for state in states: xét trạng thái {c['i']}/{k}, VALUE = {v}."
+    if role == "lb_goal":
+        if c["is_goal"]:
+            return "is_goal(problem, state): ĐÚNG! Trạng thái này là đích."
+        return "is_goal(problem, state)? Chưa."
+    if role == "lb_found":
+        return f"return state, history: tìm thấy đích ở vòng {r}."
+    if role == "lb_succ_start":
+        return f"successors = all_successors(problem, states): gom hàng xóm của cả {k} trạng thái, bỏ trùng."
+    if role == "lb_succ_end":
+        return f"all_successors(...) trả về {c['n_pool']} trạng thái (VALUE lớn nhất = {fmt(c['pool_best'])})."
+    if role == "lb_empty":
+        if c["n_pool"] == 0:
+            return "if len(successors) == 0: ĐÚNG, không còn hàng xóm."
+        return f"if len(successors) == 0? Không, có {c['n_pool']} hàng xóm."
+    if role == "lb_none":
+        return "return None, history: không còn hàng xóm nào."
+    if role == "lb_best_start":
+        return f"states = k_best(problem, successors, k): giữ {k} trạng thái có VALUE lớn nhất cho vòng sau."
+    if role == "lb_best_end":
+        return f"k_best(...) trả về {c['n_beam']} trạng thái mới, VALUE: {c['beam_vals']}."
+    if role == "lb_inc":
+        return f"loops = loops + 1 = {r}."
+    if role == "lb_end":
+        return f"return None, history: hết {c['max_loops']} vòng mà chưa tới đích."
+    if role == "kb_copy":
+        return f"remaining = successors.copy(): {c['n_left']} trạng thái chưa được chọn."
+    if role == "kb_best0":
+        return "best = []: các trạng thái được chọn."
+    if role == "kb_while":
+        if c["exhausted"]:
+            return f"while len(best) < k and ...: đã chọn đủ {c['n_picked']} trạng thái."
+        return f"while len(best) < k and len(remaining) > 0: đã chọn {c['n_picked']}/{k}, còn {c['n_left']}."
+    if role == "kb_top":
+        return f"top = remaining[0]: tạm coi trạng thái đầu là tốt nhất, VALUE = {v}."
+    if role == "kb_for":
+        return f"for state in remaining: xét trạng thái VALUE = {c['child_val']}."
+    if role == "kb_cmp":
+        if c["better"]:
+            return f"if VALUE state ({c['child_val']}) > VALUE top ({v}): ĐÚNG → state tốt hơn top."
+        return f"if VALUE state ({c['child_val']}) > VALUE top ({v})? SAI → giữ top."
+    if role == "kb_set":
+        return f"top = state: top mới có VALUE = {v}."
+    if role == "kb_pick":
+        return f"best.append(top): chọn trạng thái VALUE = {v} ({c['n_picked']}/{k})."
+    if role == "kb_remove":
+        return "remaining.remove(top): bỏ top khỏi danh sách còn lại."
+    if role == "kb_return":
+        return f"return best: {c['n_picked']} trạng thái tốt nhất."
+    return c["line"].strip()

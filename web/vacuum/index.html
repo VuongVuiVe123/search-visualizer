@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Robot hút bụi · BFS / DFS / UCS / DLS / IDS / Greedy / A* / Hill / SA / RBFS</title>
+<title>Robot hút bụi · BFS / DFS / UCS / DLS / IDS / Greedy / A* / Hill / SA / RBFS / AND-OR / Beam</title>
 <style>
   html, body { margin: 0; height: 100%; background: #080a10; overflow: hidden; }
   canvas { display: block; touch-action: manipulation; }
@@ -25,7 +25,7 @@
     s.onload = () => load(files.slice(1));
     s.onerror = () => { document.getElementById("status").textContent = "Không tải được " + files[0]; };
     document.body.appendChild(s);
-  })(["../shared/engine.js", "../shared/local.js", "view.js"]);
+  })(["../shared/engine.js", "../shared/local.js", "../shared/belief.js", "view.js"]);
 </script>
 </body>
 </html>

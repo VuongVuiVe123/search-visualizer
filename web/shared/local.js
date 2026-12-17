@@ -31,14 +31,16 @@ const DIM = [70, 82, 112];
 Object.assign(E, {
   /* f của một nút RBFS ở sự kiện i (f thay đổi khi một nhánh thất bại). */
   fOf(n, i) { let v = null; for (const [at, f] of n.fh) { if (at > i) break; v = f; } return v; },
-  localBadge(n) { return this.mode === "rbfs" ? this.fOf(n, this.evI) : n.value; },
+  localBadge(n) { return this.mode === "rbfs" ? this.fOf(n, this.evI) : this.mode === "andor" ? n.action : n.value; },
   localNodeTag(ev) {
     if (this.mode === "rbfs") return [`f = ${fmtv(ev.nodeF)} · f_limit = ${fmtv(ev.fLimit)}`, COL.gold];
-    return [`VALUE = ${ev.nodeVal}`, COL.gold];
+    if (this.mode === "andor") return [`độ sâu ${ev.nodeDepth}`, COL.gold];
+    return [`VALUE = ${fmtv(ev.nodeVal)}`, COL.gold];
   },
   localChildTag(ev) {
     if (!ev.child) return null;
     if (this.mode === "rbfs") return ev.childEid === null ? null : `f = ${fmtv(this.fOf(this.rec.nodes[ev.childEid], this.evI))}`;
+    if (this.mode === "andor") { const n = ev.childEid === null ? null : this.rec.nodes[ev.childEid]; return n ? `kết quả ${n.k + 1}/${n.n}` : null; }
     return `VALUE = ${ev.childVal}`;
   },
   localChips(ev) {
@@ -48,11 +50,16 @@ Object.assign(E, {
       const [b, pr, rj] = ev.counts, T = ev.T === null ? "–" : ev.T === 0 ? "0" : ev.T.toFixed(3);
       return [["t", ev.t, acc], ["T", T, COL.orange], ["VALUE", ev.nodeVal, COL.gold], ["Nhận / từ chối", `${b + pr} / ${rj}`, COL.cyan]];
     }
+    if (this.mode === "andor") return [["OR_SEARCH", ev.ors, acc], ["path", ev.frontier.length, COL.orange], ["Độ sâu", ev.nodeDepth, COL.gold],
+      ["Nút sinh ra", ev.tn, COL.cyan]];
+    if (this.mode === "beam") return [["Vòng", ev.round, acc], ["k", this.rec.k || 3, COL.orange], ["VALUE tốt nhất", fmtv(ev.bestVal), COL.gold],
+      ["Nút sinh ra", ev.tn, COL.cyan]];
     return [["Lời gọi", ev.frontier.length, acc], ["f_limit", fmtv(ev.fLimit), COL.orange], ["f node", fmtv(ev.nodeF), COL.gold],
       ["Nút sinh ra", ev.tn, COL.cyan]];
   },
   rowLabel(d) {
     if (this.mode === "hill") return d === 0 ? "Trạng thái đầu" : `Bước ${d}: hàng xóm`;
+    if (this.mode === "beam") return Number.isInteger(d) ? `Vòng ${d}: k trạng thái` : `Vòng ${d - 0.5}: successors`;
     return `Độ sâu ${d}`;
   },
   /* Trạng thái đi qua khi bấm nút chạy lại: đường leo (Hill), trail (SA), lời giải (RBFS và thuật toán khác). */
@@ -63,6 +70,7 @@ Object.assign(E, {
 
   /* Vai trò của một nút trong bảng (màu viền) ở sự kiện hiện tại. */
   nodeStatus(e, ev) {
+    if (this.isBelief) return this.beliefStatus(e, ev);
     const s = this.sets;
     if (this.mode === "hill") {
       if (e === ev.nodeEid) return "current";
@@ -90,6 +98,7 @@ Object.assign(E, {
   },
   /* Vẽ dưới các thẻ của bảng: Hill nối current với các hàng xóm + đường leo; RBFS nối các nút trên ngăn xếp. */
   drawTableUnder(ev, oy) {
+    if (this.isBelief) { this.beliefTableUnder(ev, oy); return; }
     const TAB = this.view.layout.tab, cw = this.view.layout.cell.w, ch = this.view.layout.cell.h;
     const at = e => [TAB.x + this.animTab.get(e)[0] + cw / 2, oy + this.animTab.get(e)[1] + ch / 2];
     const poly = (ids, col, lw) => {
@@ -146,7 +155,8 @@ Object.assign(E, {
   },
 
   drawLocal(ev, p) {
-    if (this.mode === "hill") { this.drawSuccHill(ev); this.drawPathStrip(ev); }
+    if (this.isBelief) this.drawBelief(ev);
+    else if (this.mode === "hill") { this.drawSuccHill(ev); this.drawPathStrip(ev); }
     else if (this.mode === "sa") { this.drawTemperature(ev); this.drawTrail(ev); }
     else { this.drawRbfsStack(ev); this.drawSuccRbfs(ev); }
   },

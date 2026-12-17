@@ -4,7 +4,8 @@
    Engine dùng chung: canvas sắc nét, cầu nối Python (Pyodide), bộ phát sự kiện
    và các khung chung (code sáng dòng, bảng node, frontier, explored, điều khiển).
    Mỗi bài toán chỉ cần viết một "view" (xem web/puzzle8/view.js, web/vacuum/view.js).
-   Hill Climbing, Simulated Annealing và RBFS vẽ các khung theo kiểu riêng (E.mode): xem web/shared/local.js.
+   Hill Climbing, Simulated Annealing và RBFS vẽ các khung theo kiểu riêng (E.mode): xem web/shared/local.js;
+   AND-OR Search và Local Beam Search: xem web/shared/belief.js.
 
    Tệp này CHỈ VẼ. Thuật toán nằm ở core/, bài toán (trạng thái đầu, đích, bài mẫu)
    nằm ở problems/, việc ghi lại từng bước nằm ở tracing/ (đều là Python).
@@ -25,6 +26,9 @@ const shade = (c, k) => c.map(v => Math.max(0, Math.min(255, v * k)));
 const sm = (v, t, k, dt) => v + (t - v) * (1 - Math.exp(-k * dt));
 const inRect = (m, r) => m.x >= r.x && m.x < r.x + r.w && m.y >= r.y && m.y < r.y + r.h;
 const sk = s => s.join(",");
+/* Thuật toán có thêm một tham số đi kèm bài: seed của random (SA, Beam) hoặc kiểu môi trường (AND-OR). */
+const PARAM_MODES = new Set(["sa", "beam", "andor"]);
+const paramDefault = mode => (mode === "andor" ? null : 1);
 
 let cv, ctx, scale = 1, offX = 0, offY = 0, dpr = 1;
 const mouse = { x: -1, y: -1 };
@@ -127,6 +131,7 @@ class Rec {
     this.events = d.events; this.solution = d.solution; this.nodes = d.nodes;
     this.cutoffs = d.cutoffs || []; this.limit = d.limit; this.result = d.result;
     this.seed = d.seed; this.series = d.series || []; this.vmin = d.vmin; this.vmax = d.vmax;
+    this.planLines = d.planLines || null; this.model = d.model || null; this.k = d.k; this.found = !!d.found;
     for (const n of this.nodes) n.key = sk(n.state);
     if (d.series) {
       const trail = [[]];
@@ -205,6 +210,8 @@ const E = {
   get prioKind() { return this.algos[this.algo].prio || null; },
   /* Hill Climbing, Simulated Annealing, RBFS: "hill" / "sa" / "rbfs" (null với các thuật toán khác). */
   get mode() { return this.algos[this.algo].mode || null; },
+  /* AND-OR Search, Local Beam Search: vẽ ở web/shared/belief.js. */
+  get isBelief() { return this.mode === "andor" || this.mode === "beam"; },
   qmax() {
     const L = this.view.layout;
     if (this.mode) return Math.min(L.qmax, Math.floor((this.limitX() - 30 - L.qx) / L.qp));   // chừa chỗ cho hộp thông tin
@@ -235,8 +242,12 @@ const E = {
     return null;
   },
   /* Nhãn hai thẻ lớn trong khung "nút đang xét". */
-  nodeLabel() { return this.mode === "hill" || this.mode === "sa" ? "current" : "node"; },
+  nodeLabel(ev) {
+    if (this.isBelief) return ev ? ev.nodeTitle : "state";
+    return this.mode === "hill" || this.mode === "sa" ? "current" : "node";
+  },
   childLabel(ev) {
+    if (this.isBelief) return ev.childTitle;
     if (this.mode === "rbfs") return ev.best !== null && ev.best !== undefined ? "best" : "child";
     return this.mode === "sa" ? "next_state" : this.mode === "hill" ? "neighbor" : "child";
   },
@@ -261,16 +272,17 @@ const E = {
   get ev() { return this.events[this.evI]; },
   speed() { return SPEEDS[this.speedI]; },
   seek(i) { this.evI = Math.max(0, Math.min(this.events.length - 1, i)); this.evT = 0; this.one = false; },
-  quick(init, goal, algo, seed) { return PY.quick(this.view.id, algo || this.algo, init, goal, seed ?? this.seed ?? 1); },
+  quick(init, goal, algo, seed) { return PY.quick(this.view.id, algo || this.algo, init, goal, seed !== undefined ? seed : this.mode === "andor" ? this.seed : this.seed ?? 1); },
 
   /* limit: giới hạn độ sâu (chỉ DLS); bỏ trống thì Python tự chọn (xem tracing/stats.fit_limit).
-     Với SA, limit là seed của random (bỏ trống thì giữ seed đang dùng). */
+     Với SA và Beam, limit là seed của random; với AND-OR là kiểu môi trường (bỏ trống thì giữ cái đang dùng). */
   load(init, goal, limit = null) {
     this.goal = goal;
-    const dls = this.isDLS && !this.isIDS, has = limit !== null && limit !== undefined;
+    const dls = this.isDLS && !this.isIDS, has = limit !== null && limit !== undefined, pm = PARAM_MODES.has(this.mode);
     if (dls) this.limit = has ? limit : PY.fit(this.view.id, this.algo, init, goal);
-    if (this.mode === "sa") this.seed = has ? limit : this.seed ?? 1;
-    this.rec = new Rec(this.view.id, this.algo, init, goal, dls ? this.limit : this.mode === "sa" ? this.seed : null);
+    if (pm) { this.seed = has ? limit : this.seedMode === this.mode ? this.seed : paramDefault(this.mode); this.seedMode = this.mode; }
+    this.showPlan = false;
+    this.rec = new Rec(this.view.id, this.algo, init, goal, dls ? this.limit : pm ? this.seed : null);
     this.lh = this.lineHeight(this.algos[this.algo]);
     this.events = this.rec.events;
     this.evI = 0; this.evT = 0; this.playing = false; this.one = false;
@@ -291,7 +303,7 @@ const E = {
     const init = this.rec.init, goal = this.goal;
     this.playing = false; this.algo = a;
     const key = JSON.stringify([init, goal]), match = this.presets.findIndex(p => JSON.stringify([p[1], p[2]]) === key);
-    const seed = this.mode === "sa" ? (match >= 0 ? this.presets[match][3] : 1) : null;
+    const seed = PARAM_MODES.has(this.mode) ? (match >= 0 ? this.presets[match][3] : paramDefault(this.mode)) : null;
     const q = this.quick(init, goal, a, seed), al = this.algos[a];
     if (q) {
       this.load(init, goal, this.isDLS ? q[2] : seed);      // DLS: dùng giới hạn nhỏ nhất tìm thấy lời giải; SA: seed
@@ -427,7 +439,7 @@ const E = {
   updateQueue(dt) {
     const L = this.view.layout, ev = this.ev, fr = ev.frontier, an = this.view.anchors(this), cb = an.child, nb = an.node;
     for (const e of [...this.animQ.keys()]) if (e >= ev.tn) this.animQ.delete(e);
-    const qmax = this.qmax(), offset = this.isStack || this.isDLS || this.mode === "rbfs" ? Math.max(0, fr.length - qmax) : 0;
+    const qmax = this.qmax(), offset = this.isStack || this.isDLS || this.mode === "rbfs" || this.mode === "andor" ? Math.max(0, fr.length - qmax) : 0;
     const inF = new Set(fr);
     fr.forEach((e, i) => {
       let a = this.animQ.get(e);
@@ -472,7 +484,7 @@ const E = {
     }
     this.sets = { fr: new Set(ev.frontier), ex: new Set(ex), path: new Set(ev.path) };
     this.drawCode(ev);
-    if (this.mode === "sa") this.drawChart(ev); else this.drawTable(ev, p);
+    if (this.mode === "sa") this.drawChart(ev); else if (this.mode === "andor" && this.showPlan) this.drawPlan(); else this.drawTable(ev, p);
     this.view.drawMain(ev, p, this);
     if (this.mode) this.drawLocal(ev, p);
     else if (this.isDLS) { this.drawStack(ev); this.drawCutoffs(ev); } else { this.drawQueue(ev, p); this.drawExplored(ev); }

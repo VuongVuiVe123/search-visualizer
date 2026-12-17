@@ -17,6 +17,8 @@
   "core/algorithms/hill_climbing.py",
   "core/algorithms/simulated_annealing.py",
   "core/algorithms/rbfs.py",
+  "core/algorithms/and_or.py",
+  "core/algorithms/local_beam.py",
   "problems/__init__.py",
   "problems/puzzle8.py",
   "problems/vacuum.py",
@@ -28,6 +30,7 @@
   "tracing/ids_tracer.py",
   "tracing/local_tracer.py",
   "tracing/rbfs_tracer.py",
+  "tracing/belief_tracer.py",
   "tracing/stats.py",
   "tracing/api.py"
 ]

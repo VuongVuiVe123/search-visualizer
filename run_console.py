@@ -10,6 +10,8 @@
     python run_console.py hill puzzle8     Hill Climbing (in đường leo và VALUE từng bước)
     python run_console.py sa puzzle8 5     Simulated Annealing với random.seed(5) (bỏ số thì seed 1)
     python run_console.py rbfs puzzle8     RBFS (in thêm chi phí g)
+    python run_console.py andor vacuum     AND-OR Search, in kế hoạch có điều kiện (robot: thêm "slip" hoặc "erratic")
+    python run_console.py beam puzzle8 1   Local Beam Search k = 3 với random.seed(1) (bỏ số thì seed 1)
 
 Trạng thái đầu / đích lấy từ INITIAL_STATE / GOAL_STATE trong problems/<tên bài>.py.
 """
@@ -17,9 +19,12 @@ import sys
 
 import random
 
-from core.algorithms import (ALGORITHMS, DEEPENING_ALGORITHMS, DLS, HILL_CLIMBING, RECURSIVE_ALGORITHMS,
-                             SIMULATED_ANNEALING, schedule)
+from core.algorithms import (ALGORITHMS, AND_OR_SEARCH, BEAM_K, DEEPENING_ALGORITHMS, DLS, HILL_CLIMBING,
+                             LOCAL_BEAM_SEARCH, RECURSIVE_ALGORITHMS, SIMULATED_ANNEALING, schedule)
+from core.algorithms.and_or import failure
 from core.local_search import value_of
+from core.problem import is_goal
+from tracing.belief_tracer import state_text
 from problems import PROBLEMS
 
 
@@ -84,9 +89,50 @@ def main_sa(problem, seed):
     print("Tới đích" if current == problem.goal_condition else "Chưa tới đích")
 
 
+def in_ke_hoach(plan, indent=""):
+    """In kế hoạch có điều kiện của AND-OR như hàm in_ke_hoach của notebook."""
+    if plan == failure:
+        print(indent + "failure")
+        return
+    if len(plan) == 0:
+        print(indent + "empty_plan (đã tới goal)")
+        return
+    print(indent + "Làm:", plan[0])
+    conditional_plan = plan[1]
+    for state in conditional_plan:
+        print(indent + "  Nếu state =", state_text(state))
+        in_ke_hoach(conditional_plan[state], indent + "    ")
+
+
+def main_beam(problem, seed):
+    random.seed(seed)
+    result, history = LOCAL_BEAM_SEARCH(problem, BEAM_K)
+    for i in range(len(history)):
+        print("Vòng", i)
+        for state in history[i]:
+            line = "    " + state_text(state) + "  VALUE = " + str(value_of(problem, state))
+            if is_goal(problem, state):
+                line = line + "  <- goal"
+            print(line)
+    print()
+    if result is None:
+        print("Không tìm thấy lời giải (failure)")
+    else:
+        print("Tìm thấy goal ở vòng", len(history) - 1)
+        print_state(result)
+
+
 def main(algo="dfs", problem_id="vacuum", limit=None):
     pmod = PROBLEMS[problem_id]
+    if algo == "andor":                  # limit = kiểu môi trường của robot hút bụi ("slip" / "erratic")
+        problem = pmod.make_problem(pmod.INITIAL_STATE, pmod.GOAL_STATE, limit)
+        print("State ban đầu:", state_text(problem.initial_state))
+        in_ke_hoach(AND_OR_SEARCH(problem))
+        return
     problem = pmod.make_problem(pmod.INITIAL_STATE, pmod.GOAL_STATE)
+    if algo == "beam":
+        main_beam(problem, int(limit) if limit is not None else 1)
+        return
     if algo == "dls":
         main_dls(problem, [int(limit)] if limit is not None else [1, 2])
         return

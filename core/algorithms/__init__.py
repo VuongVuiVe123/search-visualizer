@@ -6,8 +6,11 @@ IDS(problem) gọi DLS đệ quy với giới hạn 0, 1, 2, ... nên để riê
 (giao diện ghi lại từng dòng của nó theo kiểu đệ quy giống DLS, không theo kiểu frontier).
 Hill Climbing và Simulated Annealing là tìm kiếm cục bộ, trả về (trạng thái cuối, đường đi / lịch sử);
 SA cần thêm hàm schedule: LOCAL_ALGORITHMS. RBFS(problem) trả về lời giải như A* nhưng chạy đệ quy: RECURSIVE_ALGORITHMS.
+AND_OR_SEARCH(problem) trả về kế hoạch có điều kiện (môi trường không tất định) và LOCAL_BEAM_SEARCH(problem, k)
+giữ k trạng thái cùng lúc: BELIEF_ALGORITHMS (mỗi thuật toán một kiểu kết quả riêng, giao diện vẽ riêng).
 ORDER là thứ tự các thuật toán trên thanh chọn của giao diện web.
 """
+from .and_or import AND_OR_SEARCH
 from .astar import A_STAR_SEARCH
 from .bfs import BFS
 from .dfs import DFS
@@ -15,6 +18,7 @@ from .dls import DLS
 from .greedy import GREEDY_BEST_FIRST_SEARCH
 from .hill_climbing import HILL_CLIMBING
 from .ids import IDS
+from .local_beam import LOCAL_BEAM_SEARCH
 from .rbfs import RBFS
 from .simulated_annealing import SIMULATED_ANNEALING, schedule
 from .ucs import UCS
@@ -24,4 +28,6 @@ LIMITED_ALGORITHMS = {"dls": DLS}       # thuật toán(problem, limit)
 DEEPENING_ALGORITHMS = {"ids": IDS}     # thuật toán(problem), bên trong gọi DLS đệ quy nhiều lần
 LOCAL_ALGORITHMS = {"hill": HILL_CLIMBING, "sa": SIMULATED_ANNEALING}     # tìm kiếm cục bộ
 RECURSIVE_ALGORITHMS = {"rbfs": RBFS}   # thuật toán(problem), đệ quy theo f = g + h
-ORDER = ["bfs", "dfs", "ucs", "dls", "ids", "greedy", "astar", "hill", "sa", "rbfs"]
+BELIEF_ALGORITHMS = {"andor": AND_OR_SEARCH, "beam": LOCAL_BEAM_SEARCH}   # AND-OR (kế hoạch), Local Beam (k trạng thái)
+BEAM_K = 3                              # Local Beam Search giữ k = 3 trạng thái, như notebook
+ORDER = ["bfs", "dfs", "ucs", "dls", "ids", "greedy", "astar", "hill", "sa", "rbfs", "andor", "beam"]
