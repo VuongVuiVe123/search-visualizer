@@ -2,12 +2,13 @@
 
 
 class Node:
-    def __init__(self, state, parent=None, action=None, path_cost=0, priority=0):
+    def __init__(self, state, parent=None, action=None, path_cost=0, priority=0, f=0):
         self.state = state          # trạng thái mà nút này đại diện
         self.parent = parent        # nút cha (None nếu là nút gốc)
         self.action = action        # hành động đã làm để đi từ cha tới nút này
         self.path_cost = path_cost  # chi phí g: tổng chi phí từ nút gốc tới nút này
         self.priority = priority    # độ ưu tiên trong frontier của Greedy (h) và A* (f = g + h)
+        self.f = f                  # giá trị f của RBFS (được cập nhật lại khi quay lui)
 
 
 def child_node(problem, parent, action):

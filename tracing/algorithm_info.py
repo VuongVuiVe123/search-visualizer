@@ -14,6 +14,14 @@ Thuật toán cần thêm giới hạn độ sâu (DLS, trong LIMITED_ALGORITHMS
     max_depth  giới hạn độ sâu lớn nhất được chọn trên giao diện
 IDS (trong DEEPENING_ALGORITHMS) để ở DEEPENING_ALGORITHM_INFO, cùng các khóa như DLS
 (max_depth ở đây là số vòng lặp tối đa trước khi coi bài là quá sâu).
+
+Hill Climbing, Simulated Annealing (LOCAL_ALGORITHMS) và RBFS (RECURSIVE_ALGORITHMS) để ở LOCAL_ALGORITHM_INFO,
+giao diện vẽ chúng theo kiểu riêng (mode), có thêm:
+    mode       "hill" / "sa" / "rbfs": cách vẽ các khung (xem web/shared/engine.js)
+    gate_col   màu đèn khi điều kiện ĐÚNG / SAI, cho từng đèn
+    replay     nhãn nút chạy lại đường đi trên hình lớn
+    node_label nhãn nút "Node kế" (nhảy tới bước leo / lần lặp / lời gọi kế tiếp)
+    table      tiêu đề khung bảng (SA: khung biểu đồ)
 """
 
 GATES = ("child.state in explored ?", "in_frontier ?")
@@ -44,4 +52,24 @@ DEEPENING_ALGORITHM_INFO = {
     "ids": dict(name="IDS", full="Iterative Deepening Search", l1="Sâu dần", l2="DLS với limit 0, 1, 2…",
                 color=(200, 225, 80), limit=900, frontier="recursion", optimal=True, cost=False,
                 gates=("is_goal(node.state) ?", "limit == 0 ?"), hotkey="i", max_depth=8),
+}
+
+GREEN, MUTED, RED, GOLD = (104, 224, 150), (126, 140, 166), (255, 98, 112), (255, 214, 90)
+
+LOCAL_ALGORITHM_INFO = {
+    "hill": dict(name="Hill", full="Hill Climbing", l1="Leo đồi", l2="hàng xóm tốt nhất",
+                 color=(110, 200, 255), limit=None, frontier="local", optimal=False, cost=False, mode="hill",
+                 gates=("VALUE neighbor > best ?", "VALUE neighbor <= current ?"), gate_col=((GREEN, MUTED), (RED, GREEN)),
+                 replay="Chạy đường leo", node_label="Bước leo kế", hotkey="h",
+                 table="đường leo theo từng bước  (số ở góc = VALUE)"),
+    "sa": dict(name="SA", full="Simulated Annealing", l1="Luyện kim", l2="nhận bước xấu theo xác suất",
+               color=(255, 200, 80), limit=None, frontier="local", optimal=False, cost=False, mode="sa",
+               gates=("delta > 0 ?", "random() < e^(delta/T) ?"), gate_col=((GREEN, MUTED), (GOLD, RED)),
+               replay="Chạy đường đi", node_label="Vòng lặp kế", hotkey="s",
+               table="VALUE của current theo t  (nền cam = nhiệt độ T)"),
+    "rbfs": dict(name="RBFS", full="Recursive Best-First Search", l1="Đệ quy f", l2="f = g + h, f_limit",
+                 color=(200, 130, 255), limit=320, frontier="recursion", optimal=True, cost=True, mode="rbfs",
+                 gates=("is_goal(node.state) ?", "best.f > f_limit ?"), gate_col=((GOLD, GREEN), (RED, GREEN)),
+                 replay="Chạy lời giải", node_label="Lời gọi kế", hotkey="f",
+                 table="node theo độ sâu  (số ở góc = f, đổi khi quay lui)"),
 }

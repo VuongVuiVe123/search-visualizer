@@ -5,6 +5,7 @@
   "core/data_structures.py",
   "core/priority_queue.py",
   "core/best_first.py",
+  "core/local_search.py",
   "core/algorithms/__init__.py",
   "core/algorithms/bfs.py",
   "core/algorithms/dfs.py",
@@ -13,6 +14,9 @@
   "core/algorithms/ids.py",
   "core/algorithms/greedy.py",
   "core/algorithms/astar.py",
+  "core/algorithms/hill_climbing.py",
+  "core/algorithms/simulated_annealing.py",
+  "core/algorithms/rbfs.py",
   "problems/__init__.py",
   "problems/puzzle8.py",
   "problems/vacuum.py",
@@ -22,6 +26,8 @@
   "tracing/tracer.py",
   "tracing/dls_tracer.py",
   "tracing/ids_tracer.py",
+  "tracing/local_tracer.py",
+  "tracing/rbfs_tracer.py",
   "tracing/stats.py",
   "tracing/api.py"
 ]

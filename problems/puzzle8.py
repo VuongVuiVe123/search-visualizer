@@ -52,6 +52,21 @@ PRESETS = {
         ("chi phí 8", ((0, 2, 3), (1, 8, 5), (4, 7, 6))),
         ("chi phí 12", ((2, 5, 3), (1, 7, 6), (4, 8, 0))),
     ],
+    "hill": [                                   # Leo đồi: có bài tới đích, có bài kẹt ở cực đại cục bộ
+        ("tới đích", INITIAL_STATE),
+        ("kẹt ngay", ((1, 2, 3), (4, 8, 5), (7, 6, 0))),
+        ("leo rồi kẹt", ((1, 5, 2), (7, 0, 3), (8, 4, 6))),
+    ],
+    "sa": [                                     # (nhãn, đầu, đích, seed của random): cùng seed thì chạy giống hệt
+        ("bài 1", INITIAL_STATE, GOAL_STATE, 1),
+        ("bài 2", ((1, 2, 3), (4, 8, 5), (7, 6, 0)), GOAL_STATE, 1),
+        ("bài 3", ((4, 1, 3), (7, 2, 6), (5, 0, 8)), GOAL_STATE, 5),
+    ],
+    "rbfs": [                                   # đặt tên theo tổng chi phí g của lời giải
+        ("chi phí 3", INITIAL_STATE),
+        ("chi phí 8", ((0, 2, 3), (1, 8, 5), (4, 7, 6))),
+        ("chi phí 10", ((4, 1, 2), (7, 5, 3), (8, 0, 6))),
+    ],
 }
 DEFAULT_PRESET = 1   # bài mẫu được mở sẵn khi vào trang (đếm từ 0)
 
@@ -134,7 +149,7 @@ def step_cost_8puzzle(state, action):
 
 
 # =====================================================================
-# 4b. HEURISTIC (Greedy, A* dùng): số ô số đang nằm sai chỗ so với đích (không tính ô trống)
+# 4b. HEURISTIC (Greedy, A*, RBFS dùng): số ô số đang nằm sai chỗ so với đích (không tính ô trống)
 # =====================================================================
 
 def h_8puzzle(state, goal):
@@ -147,13 +162,30 @@ def h_8puzzle(state, goal):
 
 
 # =====================================================================
-# 5. TẠO PROBLEM: Problem(initial, goal, actions_8puzzle, result_8puzzle, step_cost_8puzzle, h_8puzzle)
+# 4c. VALUE (Hill Climbing, Simulated Annealing dùng): càng lớn càng tốt, đích có VALUE = 0
+# =====================================================================
+
+def value_8puzzle(state, goal):
+    count = 0
+    for i in range(3):
+        for j in range(3):
+            if state[i][j] != 0 and state[i][j] != goal[i][j]:
+                count = count + 1
+    return -count
+
+
+VALUE_HINT = "VALUE = - số ô đặt sai chỗ"
+
+
+# =====================================================================
+# 5. TẠO PROBLEM: Problem(initial, goal, actions_8puzzle, result_8puzzle, step_cost_8puzzle, h_8puzzle, value_8puzzle)
 # =====================================================================
 
 def make_problem(initial_state=INITIAL_STATE, goal_state=GOAL_STATE):
     initial_state = tuple(tuple(row) for row in initial_state)
     goal_state = tuple(tuple(row) for row in goal_state)
-    return Problem(initial_state, goal_state, actions_8puzzle, result_8puzzle, step_cost_8puzzle, h_8puzzle)
+    return Problem(initial_state, goal_state, actions_8puzzle, result_8puzzle, step_cost_8puzzle, h_8puzzle,
+                   value_8puzzle)
 
 
 # =====================================================================

@@ -4,14 +4,20 @@ Bên JavaScript gọi các hàm này trong web/shared/engine.js (đối tượng
 """
 import json
 
-from core.algorithms import ALGORITHMS, DEEPENING_ALGORITHMS, LIMITED_ALGORITHMS, ORDER
+from core.algorithms import (ALGORITHMS, DEEPENING_ALGORITHMS, LIMITED_ALGORITHMS, LOCAL_ALGORITHMS, ORDER,
+                             RECURSIVE_ALGORITHMS)
 from problems import PROBLEMS
-from tracing import dls_tracer, ids_tracer
-from tracing.algorithm_info import ALGORITHM_INFO, DEEPENING_ALGORITHM_INFO, LIMITED_ALGORITHM_INFO
+from tracing import dls_tracer, ids_tracer, local_tracer, rbfs_tracer
+from tracing.algorithm_info import (ALGORITHM_INFO, DEEPENING_ALGORITHM_INFO, LIMITED_ALGORITHM_INFO,
+                                    LOCAL_ALGORITHM_INFO)
 from tracing.dls_tracer import DLSRecording
 from tracing.ids_tracer import IDSRecording
-from tracing.stats import (fit_limit, quick, quick_deepening, quick_limited, random_deepening, random_initial,
-                           random_limited, shallowest)
+from tracing.local_tracer import HillRecording, SARecording
+from tracing.rbfs_tracer import RBFSRecording
+from tracing.stats import (fit_limit, quick, quick_deepening, quick_limited, quick_local, random_deepening,
+                           random_initial, random_limited, random_local, shallowest)
+
+MODES = dict(LOCAL_ALGORITHMS, **RECURSIVE_ALGORITHMS)      # các thuật toán vẽ theo kiểu riêng: hill, sa, rbfs
 from tracing.tracer import Recording, algorithm_code, take_line
 
 
@@ -41,6 +47,14 @@ def algos_json(_arg=""):
             info = DEEPENING_ALGORITHM_INFO[key]
             out[key] = dict(_info_json(info), code=ids_tracer.CODE, takeLine=ids_tracer.NODE_LINE,
                             sig=f"{info['name']}(problem)", maxDepth=info["max_depth"], deepening=True)
+        elif key in MODES:
+            info = LOCAL_ALGORITHM_INFO[key]
+            code, line = ((rbfs_tracer.CODE, rbfs_tracer.NODE_LINE) if key == "rbfs"
+                          else (local_tracer.CODE[key], local_tracer.NODE_LINE[key]))
+            out[key] = dict(_info_json(info), code=code, takeLine=line, mode=info["mode"],
+                            sig=f"{MODES[key].__name__}(problem{', schedule' if key == 'sa' else ''})",
+                            gateCol=[[list(c) for c in pair] for pair in info["gate_col"]], replay=info["replay"],
+                            nodeLabel=info["node_label"], table=info["table"])
     return json.dumps(out, ensure_ascii=False)
 
 
@@ -54,12 +68,15 @@ def problem_json(arg):
     presets = {k: norm(v) for k, v in presets.items()} if isinstance(presets, dict) else norm(presets)
     limited = {k: norm(pmod.DLS_PRESETS) for k in LIMITED_ALGORITHMS if hasattr(pmod, "DLS_PRESETS")}
     limited.update({k: norm(pmod.IDS_PRESETS) for k in DEEPENING_ALGORITHMS if hasattr(pmod, "IDS_PRESETS")})
+    limited.update({k: norm(v) for k, v in getattr(pmod, "ALGO_PRESETS", {}).items()})   # SA: phần tử thứ 4 là seed
     return json.dumps({"initial": pmod.INITIAL_STATE, "goal": pmod.GOAL_STATE, "presets": presets,
                        "limitedPresets": limited, "defaultPreset": pmod.DEFAULT_PRESET}, ensure_ascii=False)
 
 
 def record_json(arg):
     pid, algo, init, goal, limit = json.loads(arg)
+    if algo in MODES:
+        return _record_mode(pid, algo, init, goal, limit)
     if algo in LIMITED_ALGORITHMS:
         return _record_limited(pid, init, goal, limit)
     if algo in DEEPENING_ALGORITHMS:
@@ -128,12 +145,71 @@ def _record_deepening(pid, init, goal):
                        "limit": None, "result": result}, separators=(",", ":"), ensure_ascii=False)
 
 
+def _num(v):
+    """JSON không có Infinity: vô cùng gửi sang JavaScript thành chuỗi "∞"."""
+    return "∞" if v == float("inf") else v
+
+
+def _record_mode(pid, algo, init, goal, seed):
+    """Hill Climbing, SA, RBFS. Các khung dưới (frontier / explored của thuật toán khác) dùng lại cho:
+        Hill  frontier = các hàng xóm (successors) của current,  explored = đường leo (path)
+        SA    frontier = [],                                    explored = các trạng thái current đã đi qua (trail:
+              các nút 0, 1, ..., tn - 1; để gói JSON nhỏ, giao diện tự dựng danh sách này từ tn)
+        RBFS  frontier = ngăn xếp lời gọi,                      explored = các nút con của lời gọi trên đỉnh
+    seed: chỉ SA dùng (random.seed(seed) trước khi chạy)."""
+    problem = PROBLEMS[pid].make_problem(init, goal)
+    out = {"seed": None}
+    if algo == "hill":
+        rec = HillRecording(pid, problem)
+    elif algo == "sa":
+        seed = 1 if seed is None else seed
+        rec = SARecording(pid, problem, seed)
+        out.update(seed=seed, vmin=rec.vmin, vmax=rec.vmax,
+                   series=[[t, T, vb, vn, va, code] for t, T, vb, vn, va, code in rec.series])
+    else:
+        rec = RBFSRecording(pid, problem, cap=4 * LOCAL_ALGORITHM_INFO["rbfs"]["limit"])
+    events = []
+    for e in rec.events:
+        ch = e["child"]
+        ev = {
+            "line": e["line"], "cap": e["cap"], "dur": e["dur"], "kind": e["kind"], "act": e["act"],
+            "child": None if ch is None else {"state": ch[0], "key": ch[1]},
+            "childEid": e["child_eid"], "tn": e["tn"], "gate": e["gate"], "verdict": e["verdict"],
+            "match": None, "scanMatch": None, "nodeState": e["node_state"], "nodeEid": e["node_eid"],
+            "nodeDepth": e.get("node_depth", 0), "nodeCost": 0,
+        }
+        if algo == "hill":
+            ev.update(frontier=e["succ"], explored=e["path"], path=e["path"], best=e["best"], step=e["step"],
+                      nodeVal=e["node_val"], childVal=e["child_val"])
+        elif algo == "sa":
+            ev.update(frontier=[], explored=[], path=(), t=e["t"], T=e["T"], delta=e["delta"], p=e["p"],
+                      r=e["r"], nh=e["nh"], counts=e["counts"], nodeVal=e["node_val"], childVal=e["child_val"])
+        else:
+            ev.update(frontier=e["stack"], explored=e["succ"], path=e["path"], best=e["best"], alt=_num(e["alt"]),
+                      fLimit=_num(e["f_limit"]), nodeF=_num(e["node_f"]), calls=e["calls"],
+                      limits=[_num(f[1]) for f in e["frames"]])
+        events.append(ev)
+    nodes = []
+    for n in rec.nodes:
+        nd = {"state": n["state"], "parent": n["parent"], "action": n["action"], "depth": n["depth"]}
+        if algo == "rbfs":
+            nd.update(g=n["g"], h=n["h"], fh=[[i, _num(f)] for i, f in n["fh"]], ret=n["ret"], retAt=n["ret_at"])
+        else:
+            nd["value"] = n["value"]
+        nodes.append(nd)
+    out.update(events=events, solution=rec.solution, nodes=nodes)
+    return json.dumps(out, separators=(",", ":"), ensure_ascii=False)
+
+
 def quick_json(arg):
     """[số bước, số nút đã mở] hoặc null nếu bài quá lớn.
     Với DLS: [số bước, số nút đã sinh, giới hạn nhỏ nhất tìm thấy lời giải] hoặc null.
     Với IDS: [số bước, số nút đã sinh qua mọi vòng, depth của vòng tìm thấy lời giải] hoặc null."""
-    pid, algo, init, goal = json.loads(arg)
+    pid, algo, init, goal, *seed = json.loads(arg)
     problem = PROBLEMS[pid].make_problem(init, goal)
+    if algo in MODES:          # [số bước, số nút, câu nhận xét, có tới đích không] hoặc null (RBFS quá lớn)
+        return json.dumps(quick_local(algo, problem, (seed[0] if seed and seed[0] is not None else 1)),
+                          ensure_ascii=False)
     if algo in LIMITED_ALGORITHMS:
         return json.dumps(shallowest(algo, problem))
     if algo in DEEPENING_ALGORITHMS:
@@ -162,6 +238,8 @@ def random_json(arg):
     """Trả về [trạng thái đầu, trạng thái đích] (DLS: thêm giới hạn độ sâu);
     nếu không đưa đích thì bài toán tự chọn đích ngẫu nhiên."""
     pid, algo, goal = json.loads(arg)
+    if algo in MODES:                                       # [đầu, đích, seed (chỉ SA, còn lại null)]
+        return json.dumps(list(random_local(pid, algo, goal)))
     if algo in LIMITED_ALGORITHMS:
         return json.dumps(list(random_limited(pid, algo, goal)))
     if algo in DEEPENING_ALGORITHMS:

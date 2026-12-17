@@ -25,6 +25,25 @@ PRESETS = [
 ]
 DEFAULT_PRESET = 0
 
+# Bài mẫu riêng cho Hill Climbing, Simulated Annealing (thêm seed của random) và RBFS.
+ALGO_PRESETS = {
+    "hill": [
+        ("2 phòng", INITIAL_STATE, GOAL_STATE),
+        ("3 phòng", ("B", "D", "D", "D"), ("A", "C", "C", "C")),
+        ("4 phòng", ("C", "C", "D", "D", "D"), ("D", "C", "C", "C", "C")),
+    ],
+    "sa": [
+        ("2 phòng", INITIAL_STATE, GOAL_STATE, 1),
+        ("3 phòng", ("A", "D", "D", "D"), ("C", "C", "C", "C"), 3),
+        ("4 phòng", ("B", "D", "D", "D", "D"), ("D", "C", "C", "C", "C"), 2),
+    ],
+    "rbfs": [
+        ("2 phòng", INITIAL_STATE, GOAL_STATE),
+        ("3 phòng", ("C", "D", "D", "C"), ("A", "C", "C", "C")),
+        ("4 phòng", ("C", "D", "D", "D", "C"), ("A", "C", "C", "C", "C")),
+    ],
+}
+
 # Bài mẫu riêng cho DLS(problem, limit): (nhãn, trạng thái đầu, trạng thái đích, giới hạn độ sâu limit).
 DLS_PRESETS = [
     ("2 phòng", INITIAL_STATE, GOAL_STATE, 3),
@@ -88,7 +107,7 @@ def step_cost_vacuum(state, action):
 
 
 # =====================================================================
-# 4b. HEURISTIC (Greedy, A* dùng): số ô của trạng thái khác đích (vị trí robot + từng phòng còn bẩn)
+# 4b. HEURISTIC (Greedy, A*, RBFS dùng): số ô của trạng thái khác đích (vị trí robot + từng phòng còn bẩn)
 # =====================================================================
 
 def h_vacuum(state, goal):
@@ -100,11 +119,27 @@ def h_vacuum(state, goal):
 
 
 # =====================================================================
-# 5. TẠO PROBLEM: Problem(initial, goal, actions_vacuum, result_vacuum, step_cost_vacuum, h_vacuum)
+# 4c. VALUE (Hill Climbing, Simulated Annealing dùng): càng lớn càng tốt, đích có VALUE = 0
+# =====================================================================
+
+def value_vacuum(state, goal):
+    count = 0
+    for k in range(len(state)):
+        if state[k] != goal[k]:
+            count = count + 1
+    return -count
+
+
+VALUE_HINT = "VALUE = - số vị trí khác đích, tính cả chỗ robot đứng"
+
+
+# =====================================================================
+# 5. TẠO PROBLEM: Problem(initial, goal, actions_vacuum, result_vacuum, step_cost_vacuum, h_vacuum, value_vacuum)
 # =====================================================================
 
 def make_problem(initial_state=INITIAL_STATE, goal_state=GOAL_STATE):
-    return Problem(tuple(initial_state), tuple(goal_state), actions_vacuum, result_vacuum, step_cost_vacuum, h_vacuum)
+    return Problem(tuple(initial_state), tuple(goal_state), actions_vacuum, result_vacuum, step_cost_vacuum, h_vacuum,
+                   value_vacuum)
 
 
 # =====================================================================

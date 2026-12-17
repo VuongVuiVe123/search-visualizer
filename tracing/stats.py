@@ -1,10 +1,15 @@
 """Chạy nhanh thuật toán (không ghi từng dòng) để đếm số bước và số nút phải mở,
 và tạo bài ngẫu nhiên vừa sức trình chiếu. Vẫn dùng đúng hàm trong core/algorithms/.
 """
-from core.algorithms import ALGORITHMS, DEEPENING_ALGORITHMS, LIMITED_ALGORITHMS
-from core.problem import Problem
+import random
+
+from core.algorithms import (ALGORITHMS, DEEPENING_ALGORITHMS, LIMITED_ALGORITHMS, LOCAL_ALGORITHMS,
+                             RECURSIVE_ALGORITHMS, schedule)
+from core.local_search import value_of
+from core.problem import Problem, is_goal
 from problems import PROBLEMS
-from tracing.algorithm_info import ALGORITHM_INFO, DEEPENING_ALGORITHM_INFO, LIMITED_ALGORITHM_INFO
+from tracing.algorithm_info import (ALGORITHM_INFO, DEEPENING_ALGORITHM_INFO, LIMITED_ALGORITHM_INFO,
+                                    LOCAL_ALGORITHM_INFO)
 
 
 class _TooBig(Exception):
@@ -157,3 +162,68 @@ def random_deepening(problem_id, algo_key, goal_state=None, tries=200):
             return init, goal
     _, init, goal = pmod.IDS_PRESETS[0]
     return init, goal
+
+
+# ---------------- Hill Climbing, Simulated Annealing, RBFS ----------------
+
+def quick_local(algo_key, problem, seed=1, cap=None):
+    """Chạy nhanh Hill Climbing / SA / RBFS. Trả về [số bước, số nút, câu nhận xét, có tới đích không];
+    None nếu RBFS phải sinh quá `cap` nút (mặc định: limit trong algorithm_info)."""
+    if algo_key == "hill":
+        current, path = LOCAL_ALGORITHMS["hill"](problem)
+        steps, goal = len(path) - 1, is_goal(problem, current)
+        if goal:
+            return [steps, steps + 1, f"Leo đồi tới ĐÍCH sau {steps} bước leo.", True]
+        return [steps, steps + 1, f"Leo đồi dừng sau {steps} bước, kẹt ở cực đại cục bộ (VALUE = "
+                                  f"{value_of(problem, current)}), chưa tới đích.", False]
+    if algo_key == "sa":
+        saved = random.getstate()
+        random.seed(seed)
+        try:
+            current, history = LOCAL_ALGORITHMS["sa"](problem, schedule)
+        finally:
+            random.setstate(saved)
+        moved = sum(1 for row in history if row[5] != "từ chối")
+        goal = is_goal(problem, current)
+        tail = "kết thúc ở ĐÍCH." if goal else f"kết thúc ở VALUE = {value_of(problem, current)}, chưa tới đích."
+        return [moved, moved + 1, f"SA (seed {seed}) chạy {len(history)} lần lặp, đổi current {moved} lần, {tail}", goal]
+    cap = cap or LOCAL_ALGORITHM_INFO[algo_key]["limit"]
+    made = 0
+
+    def counting_result(state, action):
+        nonlocal made
+        made += 1
+        if made >= cap:
+            raise _TooBig
+        return problem.result(state, action)
+
+    counted = Problem(problem.initial_state, problem.goal_condition, problem.actions, counting_result,
+                      problem.step_cost, problem.heuristic, problem.value)
+    try:
+        path = RECURSIVE_ALGORITHMS[algo_key](counted)
+    except (_TooBig, RecursionError):
+        return None
+    if path is None:
+        return None
+    steps = len(path) - 1
+    return [steps, made + 1, f"RBFS tìm được lời giải {steps} bước, sinh {made + 1} nút.", True]
+
+
+def random_local(problem_id, algo_key, goal_state=None, tries=150):
+    """Bài ngẫu nhiên cho Hill Climbing / SA / RBFS. Trả về (đầu, đích, seed hoặc None).
+    RBFS: xáo tới khi lời giải có ít nhất 2 bước mà số nút vẫn vừa sức theo dõi (một phần ba giới hạn)."""
+    pmod = PROBLEMS[problem_id]
+    seed = random.randint(2, 999) if algo_key == "sa" else None
+    for _ in range(tries):
+        goal = tuple(goal_state) if goal_state is not None else pmod.random_goal()
+        init = pmod.scramble(goal)
+        if init == goal:
+            continue
+        if algo_key != "rbfs":
+            return init, goal, seed
+        st = quick_local(algo_key, pmod.make_problem(init, goal), cap=LOCAL_ALGORITHM_INFO[algo_key]["limit"] // 3)
+        if st is not None and st[0] >= 2:
+            return init, goal, seed
+    presets = pmod.PRESETS[algo_key] if isinstance(pmod.PRESETS, dict) else pmod.ALGO_PRESETS[algo_key]
+    p = presets[0]
+    return p[1], p[2] if len(p) > 2 else pmod.GOAL_STATE, seed

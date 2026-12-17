@@ -463,3 +463,313 @@ def ids_caption(role, c):
             return "elif limit == 0: ĐÚNG, đã hết giới hạn độ sâu → không mở rộng nút này nữa."
         return f"elif limit == 0? Còn limit = {lim} → sang nhánh else, mở rộng nút này."
     return dls_caption(role, c)
+
+
+# =====================================================================
+# Hill Climbing, Simulated Annealing (tìm kiếm cục bộ) và RBFS
+# =====================================================================
+# Mỗi thuật toán hiển thị nhiều hàm (vd. HILL_CLIMBING + highest_valued_successor + expand) nên mỗi hàm có
+# một bảng vai trò riêng; tracing/local_tracer.py và tracing/rbfs_tracer.py chọn bảng theo hàm đang chạy.
+# "VALUE" là problem.value: càng lớn càng tốt, đích có VALUE = 0.
+HC_ROLES = [
+    ("hc_init", r"^current = problem\.initial_state$"),
+    ("hc_path", r"^path = \[current\]$"),
+    ("hc_loop", r"^while True:$"),
+    ("hc_call", r"^neighbor = highest_valued_successor\(problem, current\)$"),
+    ("hc_check", r"^if value_of\(problem, neighbor\) <= value_of\(problem, current\):$"),
+    ("hc_return", r"^return current, path$"),
+    ("hc_move", r"^current = neighbor$"),
+    ("hc_append", r"^path\.append\(current\)$"),
+]
+
+HV_ROLES = [
+    ("hv_expand", r"^successors = expand\(problem, state\)$"),
+    ("hv_empty", r"^if len\(successors\) == 0:$"),
+    ("hv_return_state", r"^return state$"),
+    ("hv_best0", r"^best = successors\[0\]$"),
+    ("hv_for", r"^for neighbor in successors:$"),
+    ("hv_cmp", r"^if value_of\(problem, neighbor\) > value_of\(problem, best\):$"),
+    ("hv_set", r"^best = neighbor$"),
+    ("hv_return", r"^return best$"),
+]
+
+EX_ROLES = [
+    ("ex_init", r"^successors = \[\]$"),
+    ("ex_for", r"^for action in problem\.actions\(state\):$"),
+    ("ex_result", r"^new_state = problem\.result\(state, action\)$"),
+    ("ex_same", r"^if new_state != state:$"),
+    ("ex_add", r"^successors\.append\(new_state\)$"),
+    ("ex_return", r"^return successors$"),
+]
+
+SA_ROLES = [
+    ("sa_init", r"^current = problem\.initial_state$"),
+    ("sa_hist", r"^history = \[\]$"),
+    ("sa_t0", r"^t = 0$"),
+    ("sa_loop", r"^while True:$"),
+    ("sa_tick", r"^t = t \+ 1$"),
+    ("sa_temp", r"^T = schedule\(t\)$"),
+    ("sa_zero", r"^if T == 0:$"),
+    ("sa_return", r"^return current, history$"),
+    ("sa_next", r"^next_state = random\.choice\(expand\(problem, current\)\)$"),
+    ("sa_delta", r"^delta = value_of\(problem, next_state\) - value_of\(problem, current\)$"),
+    ("sa_before", r"^before = current$"),
+    ("sa_better", r"^if delta > 0:$"),
+    ("sa_accept", r"^current = next_state$"),
+    ("sa_out_better", r'^outcome = "nhận \(tốt hơn\)"$'),
+    ("sa_prob", r"^elif random\.random\(\) < math\.exp\(delta / T\):$"),
+    ("sa_out_prob", r'^outcome = "nhận \(theo xác suất\)"$'),
+    ("sa_out_reject", r'^outcome = "từ chối"$'),
+    ("sa_append", r"^history\.append\(\(t, T, before, next_state, delta, outcome\)\)$"),
+]
+
+RB_ROLES = [
+    ("r_root", r"^node = Node\(problem\.initial_state\)$"),
+    ("r_rootf", r"^node\.f = h_value\(problem, node\.state\)$"),
+    ("r_call", r"^result, f = RBFS_RECURSIVE\(node, problem, infinity\)$"),
+    ("r_return", r"^return result$"),
+]
+
+RR_ROLES = [
+    ("goal_test", r"^if is_goal\(problem, node\.state\):$"),
+    ("return_solution", r"^return solution\(node\), node\.f$"),
+    ("expand", r"^successors = expand_node\(problem, node\)$"),
+    ("empty", r"^if len\(successors\) == 0:$"),
+    ("return_inf", r"^return None, infinity$"),
+    ("for_child", r"^for child in successors:$"),
+    ("set_f", r"^child\.f = max\(child\.path_cost \+ h_value\(problem, child\.state\), node\.f\)$"),
+    ("loop", r"^while True:$"),
+    ("find_best", r"^best = find_best\(successors\)$"),
+    ("over", r"^if best\.f > f_limit:$"),
+    ("return_fail", r"^return None, best\.f$"),
+    ("alt", r"^alternative = second_lowest_f\(successors, best\)$"),
+    ("recurse", r"^result, best\.f = RBFS_RECURSIVE\(best, problem, min\(f_limit, alternative\)\)$"),
+    ("found", r"^if result is not None:$"),
+    ("return_result", r"^return result, best\.f$"),
+]
+
+def local_role_of(code_line, table):
+    text = code_line.strip()
+    for role, pattern in table:
+        if re.match(pattern, text):
+            return role
+    return None
+
+
+LOCAL_DURATION = {
+    "hc_init": 0.9, "hc_path": 0.7, "hc_loop": 0.5, "hc_call_start": 0.9, "hc_call_end": 1.1, "hc_check": 1.2,
+    "hc_return": 2.4, "hc_move": 1.0, "hc_append": 0.8,
+    "hv_expand_start": 0.8, "hv_expand_end": 0.9, "hv_empty": 0.5, "hv_return_state": 0.9, "hv_best0": 0.9,
+    "hv_for": 0.6, "hv_cmp": 0.9, "hv_set": 0.8, "hv_return": 0.9,
+    "ex_init": 0.5, "ex_for": 0.5, "ex_result": 0.8, "ex_same": 0.6, "ex_add": 0.7, "ex_return": 0.6,
+    "sa_init": 0.9, "sa_hist": 0.6, "sa_t0": 0.6, "sa_loop": 0.25, "sa_tick": 0.4, "sa_temp": 0.55, "sa_zero": 0.3,
+    "sa_return": 2.4, "sa_next": 0.75, "sa_delta": 0.65, "sa_before": 0.3, "sa_better": 0.5, "sa_accept": 0.55,
+    "sa_out_better": 0.45, "sa_prob": 0.95, "sa_out_prob": 0.45, "sa_out_reject": 0.5, "sa_append": 0.4,
+    "r_root": 0.9, "r_rootf": 0.9, "r_call_start": 1.0, "r_call_end": 1.2, "r_return": 2.4,
+    "goal_test": 0.7, "return_solution": 1.4, "expand": 1.1, "empty": 0.5, "return_inf": 0.9, "for_child": 0.4,
+    "set_f": 0.8, "loop": 0.4, "find_best": 0.9, "over": 0.8, "return_fail": 1.1, "alt": 0.9,
+    "recurse_call": 1.0, "recurse_end": 1.1, "found": 0.6, "return_result": 0.8,
+}
+
+def fmt(v):
+    """Số cho lời thuyết minh: vô cùng thành "∞", số thực nguyên thành số nguyên."""
+    if v is None:
+        return "–"
+    if v == float("inf"):
+        return "∞"
+    if isinstance(v, float) and v.is_integer():
+        return str(int(v))
+    return str(v)
+
+
+def signed(v):
+    return f"+{v}" if v > 0 else str(v)
+
+
+def hill_caption(role, c):
+    cv, nv, bv = c["cur_val"], c["nb_val"], c["best_val"]
+    if role == "hc_init":
+        return f"current = problem.initial_state: bắt đầu leo từ trạng thái đầu, VALUE = {cv} ({c['value_hint']})."
+    if role == "hc_path":
+        return "path = [current]: ghi lại đường leo, hiện mới có trạng thái đầu."
+    if role == "hc_loop":
+        return f"while True: vòng leo thứ {c['step'] + 1}, tìm hàng xóm tốt nhất của current."
+    if role == "hc_call_start":
+        return "neighbor = highest_valued_successor(problem, current): gọi hàm tìm hàng xóm có VALUE lớn nhất."
+    if role == "hc_call_end":
+        if c["no_succ"]:
+            return "highest_valued_successor(...) trả về chính current vì không có hàng xóm nào."
+        return f"highest_valued_successor(...) trả về neighbor tốt nhất, VALUE = {nv}."
+    if role == "hc_check":
+        if c["stop"]:
+            if c["is_goal"]:
+                return f"if VALUE neighbor ({nv}) <= VALUE current ({cv}): ĐÚNG, current đã là đích (VALUE = 0), không leo cao hơn được."
+            return (f"if VALUE neighbor ({nv}) <= VALUE current ({cv}): ĐÚNG, không hàng xóm nào tốt hơn → "
+                    "dừng ở cực đại cục bộ.")
+        return f"if VALUE neighbor ({nv}) <= VALUE current ({cv})? SAI, neighbor tốt hơn → leo lên."
+    if role == "hc_return":
+        n = c["step"]
+        if c["is_goal"]:
+            return f"return current, path: dừng tại ĐÍCH sau {n} bước leo."
+        return (f"return current, path: dừng sau {n} bước, kẹt ở cực đại cục bộ (VALUE = {cv}), chưa phải đích. "
+                "Leo đồi không lùi lại được.")
+    if role == "hc_move":
+        return f"current = neighbor: leo lên hàng xóm tốt nhất, VALUE tăng thành {cv}."
+    if role == "hc_append":
+        return f"path.append(current): đường leo giờ có {c['step'] + 1} trạng thái ({c['step']} bước)."
+    if role == "hv_expand_start":
+        return "successors = expand(problem, state): sinh mọi trạng thái kề của current."
+    if role == "hv_expand_end":
+        return f"expand(...) trả về {c['n_succ']} hàng xóm (đã bỏ những hành động không làm đổi trạng thái)."
+    if role == "hv_empty":
+        if c["n_succ"] == 0:
+            return "if len(successors) == 0: ĐÚNG, không có hàng xóm."
+        return f"if len(successors) == 0? Không, có {c['n_succ']} hàng xóm."
+    if role == "hv_return_state":
+        return "return state: không có hàng xóm nên trả về chính trạng thái hiện tại."
+    if role == "hv_best0":
+        return f"best = successors[0]: tạm coi hàng xóm đầu tiên là tốt nhất (VALUE = {bv})."
+    if role == "hv_for":
+        return f"for neighbor in successors: xét hàng xóm «{c['action']}», VALUE = {nv}."
+    if role == "hv_cmp":
+        if nv > bv:
+            return f"if VALUE neighbor ({nv}) > VALUE best ({bv}): ĐÚNG → neighbor tốt hơn best."
+        return f"if VALUE neighbor ({nv}) > VALUE best ({bv})? SAI → giữ best."
+    if role == "hv_set":
+        return f"best = neighbor: best mới có VALUE = {bv}."
+    if role == "hv_return":
+        return f"return best: hàng xóm tốt nhất có VALUE = {bv}."
+    if role == "ex_init":
+        return "successors = []: danh sách hàng xóm, ban đầu rỗng."
+    if role == "ex_for":
+        return f"for action in problem.actions(state): thử hành động «{c['action']}»."
+    if role == "ex_result":
+        return f"new_state = problem.result(state, «{c['action']}»): {c['describe']}, VALUE = {nv}."
+    if role == "ex_same":
+        if c["changed"]:
+            return "if new_state != state: ĐÚNG, trạng thái có thay đổi."
+        return "if new_state != state? SAI, hành động không làm đổi trạng thái → bỏ."
+    if role == "ex_add":
+        return f"successors.append(new_state): thêm vào danh sách, giờ có {c['n_succ']} hàng xóm."
+    if role == "ex_return":
+        return f"return successors: trả về {c['n_succ']} hàng xóm."
+    return c["line"].strip()
+
+
+def sa_caption(role, c):
+    t, T, d = c["t"], c["T"], c["delta"]
+    if role == "sa_init":
+        return f"current = problem.initial_state: bắt đầu từ trạng thái đầu, VALUE = {c['cur_val']}."
+    if role == "sa_hist":
+        return "history = []: lưu lại từng lần lặp (t, T, before, next_state, delta, outcome)."
+    if role == "sa_t0":
+        return "t = 0: đếm số lần lặp."
+    if role == "sa_loop":
+        return "while True: lặp cho tới khi nhiệt độ T về 0."
+    if role == "sa_tick":
+        return f"t = t + 1: lần lặp thứ {t}."
+    if role == "sa_temp":
+        if T == 0:
+            return f"T = schedule({t}): 0.98^{t} < 0.02 nên schedule trả về 0 (nguội hẳn)."
+        return f"T = schedule({t}) = 0.98^{t} = {T:.3f}: nhiệt độ giảm dần theo t."
+    if role == "sa_zero":
+        if T == 0:
+            return "if T == 0: ĐÚNG → dừng."
+        return f"if T == 0? Chưa, T = {T:.3f}."
+    if role == "sa_return":
+        if c["is_goal"]:
+            return f"return current, history: sau {t - 1} lần lặp, current là ĐÍCH (VALUE = 0)."
+        return f"return current, history: sau {t - 1} lần lặp, current có VALUE = {c['cur_val']}, chưa phải đích."
+    if role == "sa_next":
+        return (f"next_state = random.choice(expand(...)): chọn NGẪU NHIÊN một hàng xóm («{c['action']}»), "
+                f"VALUE = {c['nb_val']}.")
+    if role == "sa_delta":
+        return f"delta = VALUE next_state - VALUE current = {c['nb_val']} - ({c['cur_val']}) = {signed(d)}."
+    if role == "sa_before":
+        return "before = current: nhớ trạng thái trước khi quyết định."
+    if role == "sa_better":
+        if d > 0:
+            return f"if delta > 0: ĐÚNG (delta = {signed(d)}), next_state tốt hơn → nhận luôn."
+        return f"if delta > 0? SAI (delta = {signed(d)}) → xét xác suất."
+    if role == "sa_accept":
+        return f"current = next_state: chuyển sang next_state, VALUE = {c['cur_val']}."
+    if role == "sa_out_better":
+        return 'outcome = "nhận (tốt hơn)".'
+    if role == "sa_prob":
+        p, r = c["p"], c["r"]
+        head = f"elif random() < e^(delta/T): e^({d}/{T:.3f}) = {p:.3f}, random() = {r:.3f}"
+        if r < p:
+            return head + " → NHẬN dù không tốt hơn."
+        return head + " → không nhận."
+    if role == "sa_out_prob":
+        return 'outcome = "nhận (theo xác suất)": đôi khi chấp nhận bước xấu để thoát cực đại cục bộ.'
+    if role == "sa_out_reject":
+        return 'outcome = "từ chối": giữ nguyên current.'
+    if role == "sa_append":
+        return f"history.append(...): ghi lần lặp t = {t} ({c['outcome']})."
+    return c["line"].strip()
+
+
+def rbfs_caption(role, c):
+    lim, f = fmt(c["f_limit"]), fmt(c["node_f"])
+    if role == "r_root":
+        return "node = Node(initial_state): tạo nút gốc, chi phí g = 0."
+    if role == "r_rootf":
+        return f"node.f = h(initial_state) = {f}: f của nút gốc chính là ước lượng h."
+    if role == "r_call_start":
+        return "result, f = RBFS_RECURSIVE(node, problem, infinity): gọi đệ quy với f_limit = ∞."
+    if role == "r_call_end":
+        if c["result"] is not None:
+            return f"RBFS_RECURSIVE(...) trả về lời giải {len(c['result']) - 1} bước."
+        return "RBFS_RECURSIVE(...) trả về None: không có lời giải."
+    if role == "r_return":
+        if c["result"] is not None:
+            return (f"return result: RBFS tìm được lời giải {len(c['solution'])} bước, chi phí g = {c['cost']}: "
+                    + (_actions_text(c["solution"]) or "đã ở đích"))
+        return "return result: không có lời giải."
+    if role == "goal_test":
+        if c["is_goal"]:
+            return f"is_goal(problem, node.state): ĐÚNG! Nút ở độ sâu {c['depth']} là đích."
+        return f"is_goal(problem, node.state)? Chưa (độ sâu {c['depth']}, f = {f}, f_limit = {lim})."
+    if role == "return_solution":
+        return f"return solution(node), node.f: trả lời giải {len(c['solution'])} bước lên trên."
+    if role == "expand":
+        return f"successors = expand_node(problem, node): sinh {c['n_succ']} nút con."
+    if role == "empty":
+        if c["n_succ"] == 0:
+            return "if len(successors) == 0: ĐÚNG, không có nút con."
+        return f"if len(successors) == 0? Không, có {c['n_succ']} nút con."
+    if role == "return_inf":
+        return "return None, infinity: nhánh cụt."
+    if role == "for_child":
+        return f"for child in successors: xét nút con «{c['action']}»."
+    if role == "set_f":
+        g, h = c["child_g"], c["child_h"]
+        return (f"child.f = max(g + h, node.f) = max({g} + {h}, {f}) = {fmt(c['child_f'])}: f của con không nhỏ hơn "
+                "f của cha.")
+    if role == "loop":
+        return "while True: chọn lại nút con tốt nhất sau mỗi lần quay lui."
+    if role == "find_best":
+        return f"best = find_best(successors): nút con có f nhỏ nhất, f = {fmt(c['best_f'])} («{c['action']}»)."
+    if role == "over":
+        if c["over"]:
+            return f"if best.f > f_limit: ĐÚNG ({fmt(c['best_f'])} > {lim}) → nhánh này không còn tốt nhất, quay lui."
+        return f"if best.f > f_limit? SAI ({fmt(c['best_f'])} ≤ {lim}) → đi tiếp xuống best."
+    if role == "return_fail":
+        return f"return None, best.f: báo thất bại, kèm f mới = {fmt(c['best_f'])} để cha cập nhật."
+    if role == "alt":
+        return f"alternative = second_lowest_f(...): f nhỏ thứ hai trong các con = {fmt(c['alt'])}."
+    if role == "recurse_call":
+        return (f"RBFS_RECURSIVE(best, problem, min(f_limit, alternative)): gọi đệ quy với f_limit mới = "
+                f"min({lim}, {fmt(c['alt'])}) = {fmt(c['new_limit'])}.")
+    if role == "recurse_end":
+        if c["result"] is not None:
+            return "RBFS_RECURSIVE(...) trả về LỜI GIẢI."
+        return f"RBFS_RECURSIVE(...) trả về None, best.f được cập nhật thành {fmt(c['best_f'])} (ghi nhớ nhánh đã thử)."
+    if role == "found":
+        if c["result"] is not None:
+            return "if result is not None: ĐÚNG → có lời giải."
+        return "if result is not None? Không → quay lại vòng while, chọn best mới."
+    if role == "return_result":
+        return "return result, best.f: chuyển lời giải lên lời gọi phía trên."
+    return c["line"].strip()

@@ -1,6 +1,6 @@
 # Search Visualizer
 
-Trực quan hóa thuật toán tìm kiếm (BFS, DFS, UCS, DLS, IDS, Greedy, A*) trên hai bài toán: **8-puzzle** và **robot hút bụi nhiều phòng**.
+Trực quan hóa thuật toán tìm kiếm (BFS, DFS, UCS, DLS, IDS, Greedy, A*, Hill Climbing, Simulated Annealing, RBFS) trên hai bài toán: **8-puzzle** và **robot hút bụi nhiều phòng**.
 Mỗi dòng code đang chạy sáng lên và hiện đúng thứ nó làm trên hình (frontier, explored, bảng node).
 
 Thuật toán viết gọn trong `core/` (`Node`, `child_node`, `solution`, `Stack`/`push`/`pop`, `Problem`, `DFS(problem)`);
@@ -11,10 +11,11 @@ giao diện chạy **chính hàm đó** và ghi lại từng dòng, không có b
 ```
 core/                    ① THUẬT TOÁN (không có giao diện)
   node.py                Node (có path_cost = chi phí g), child_node, solution
-  problem.py             Problem (có step_cost), is_goal
+  problem.py             Problem (có step_cost, heuristic, value), is_goal
   data_structures.py     Stack / push / pop (DFS), Queue / enqueue / dequeue (BFS), is_empty
   priority_queue.py      PriorityQueue / push / pop theo chi phí g (UCS)
   best_first.py          PriorityQueue / push / pop theo node.priority, h_value, find_in_frontier (Greedy, A*)
+  local_search.py        value_of, expand (các trạng thái kề) cho Hill Climbing và Simulated Annealing
   algorithms/
     dfs.py               def DFS(problem)
     bfs.py               def BFS(problem)
@@ -23,7 +24,11 @@ core/                    ① THUẬT TOÁN (không có giao diện)
     ids.py               def IDS(problem), DLS, Recursive_DLS (sâu dần: giới hạn 0, 1, 2, ...)
     greedy.py            def GREEDY_BEST_FIRST_SEARCH(problem) (ưu tiên theo h)
     astar.py             def A_STAR_SEARCH(problem) (ưu tiên theo f = g + h)
-    __init__.py          ALGORITHMS = danh sách thuật toán; LIMITED_ALGORITHMS = DLS (cần thêm tham số limit)
+    hill_climbing.py     def HILL_CLIMBING(problem), highest_valued_successor (leo đồi dốc nhất)
+    simulated_annealing.py  def SIMULATED_ANNEALING(problem, schedule), schedule (luyện kim mô phỏng)
+    rbfs.py              def RBFS(problem), RBFS_RECURSIVE, find_best, second_lowest_f (đệ quy theo f, có f_limit)
+    __init__.py          ALGORITHMS = danh sách thuật toán; LIMITED_ALGORITHMS = DLS (cần thêm tham số limit);
+                         LOCAL_ALGORITHMS = Hill, SA; RECURSIVE_ALGORITHMS = RBFS
 
 problems/                ② BÀI TOÁN
   puzzle8.py             trạng thái đầu / đích / bài mẫu (DLS_PRESETS kèm giới hạn), find_blank, actions_8puzzle, result_8puzzle, step_cost_8puzzle
@@ -34,6 +39,8 @@ tracing/                 ③ CẦU NỐI thuật toán ↔ giao diện (không c
   tracer.py              chạy hàm DFS/BFS thật, ghi lại từng dòng code + frontier / explored
   dls_tracer.py          như tracer.py cho DLS đệ quy: ghi từng lời gọi, ngăn xếp lời gọi, các nút bị cắt
   ids_tracer.py          như dls_tracer.py cho IDS: thêm vòng lặp depth, mỗi vòng dựng lại cây từ nút gốc
+  local_tracer.py        ghi từng dòng của Hill Climbing (3 hàm) và SA (seed cố định để chạy lại y hệt)
+  rbfs_tracer.py         ghi từng dòng của RBFS: ngăn xếp lời gọi, f_limit, f của mỗi nút thay đổi khi quay lui
   narration.py           lời thuyết minh tiếng Việt cho từng dòng code
   algorithm_info.py      tên, màu, giới hạn số nút của từng thuật toán
   stats.py               đếm nhanh số bước / số nút, tạo bài ngẫu nhiên
@@ -42,6 +49,8 @@ tracing/                 ③ CẦU NỐI thuật toán ↔ giao diện (không c
 web/                     ④ GIAO DIỆN WEB (chỉ vẽ)
   shared/engine.js       khung chung: code sáng dòng, bảng node, frontier, explored, nút điều khiển
                          (DLS: khung CALL STACK + nút giới hạn độ sâu − / +, khung CUTOFF)
+  shared/local.js        khung riêng cho Hill (SUCCESSORS, PATH), SA (biểu đồ VALUE / T, NHIỆT ĐỘ, TRAIL),
+                         RBFS (CALL STACK kèm f_limit, SUCCESSORS kèm f)
   puzzle8/               trang + view.js (vẽ bàn cờ 3x3)
   vacuum/                trang + view.js (vẽ ngôi nhà isometric)
   manifest.json          danh sách tệp Python trình duyệt cần nạp
@@ -52,6 +61,8 @@ desktop/                 ④ GIAO DIỆN PYGAME (chạy local, dùng để nộp
   vacuum_dls.py          DLS cho robot hút bụi: cùng cách chia
   8puzzle_ids_greedy_astar.py  IDS + Greedy + A* cho 8-puzzle trong MỘT TỆP tự chứa (đổi thuật toán bằng tab / phím Tab)
   vacuum_ids_greedy_astar.py   IDS + Greedy + A* cho robot hút bụi (chi phí như bản UCS: Suck 1, Left/Right 2)
+  8puzzle_hill_sa_rbfs.py      Hill Climbing + Simulated Annealing + RBFS cho 8-puzzle trong MỘT TỆP tự chứa
+  vacuum_hill_sa_rbfs.py       Hill Climbing + Simulated Annealing + RBFS cho robot hút bụi
   8puzzle_pygame.py      bản BFS / DFS / UCS dùng chung core/ problems/ tracing/ (một tệp, vừa vẽ vừa điều khiển)
   vacuum_pygame.py       như trên, cho robot hút bụi
 
@@ -103,6 +114,10 @@ Quy tắc: tầng sau chỉ được dùng tầng trước. `core/` không biế
 | Heuristic h của từng bài | `problems/puzzle8.py`, `problems/vacuum.py` | `h_8puzzle`, `h_vacuum` |
 | Bản desktop IDS / Greedy / A*: thuật toán, bài mẫu từng thuật toán | `desktop/8puzzle_ids_greedy_astar.py` (robot: `vacuum_ids_greedy_astar.py`) | `IDS`, `A_STAR_SEARCH`, `PRESETS` |
 | Bản desktop IDS / Greedy / A*: ghi từng dòng, đổi thuật toán | cùng tệp | `IDSRecorder`, `BestFirstRecorder`, `SearchSession.set_algo` |
+| Hàm Hill Climbing / SA / RBFS | `core/algorithms/hill_climbing.py`, `simulated_annealing.py`, `rbfs.py` | `def HILL_CLIMBING`, `def SIMULATED_ANNEALING`, `def RBFS` |
+| VALUE của từng bài (Hill, SA dùng; càng lớn càng tốt, đích = 0) | `problems/puzzle8.py`, `problems/vacuum.py` | `value_8puzzle`, `value_vacuum` |
+| Bài mẫu Hill / SA (kèm seed) / RBFS | `problems/puzzle8.py` (robot: `problems/vacuum.py`) | `PRESETS["hill"]`... (robot: `ALGO_PRESETS`) |
+| Bản desktop Hill / SA / RBFS: thuật toán, bài mẫu, ghi từng dòng | `desktop/8puzzle_hill_sa_rbfs.py` (robot: `vacuum_hill_sa_rbfs.py`) | `HILL_CLIMBING`, `SARecorder`, `RBFSRecorder`, `PRESETS` |
 
 ## Chạy thử
 
@@ -116,7 +131,13 @@ python run_console.py dls puzzle8    # DLS, chạy lần lượt giới hạn 1 
 python run_console.py dls vacuum 3   # DLS, giới hạn độ sâu 3
 python run_console.py ids puzzle8    # IDS, 8-puzzle
 python run_console.py astar puzzle8  # A*, 8-puzzle (in thêm chi phí g); greedy: Greedy Best-First
+python run_console.py hill puzzle8   # Hill Climbing (in đường leo, VALUE từng bước)
+python run_console.py sa puzzle8 5   # Simulated Annealing với random.seed(5)
+python run_console.py rbfs vacuum    # RBFS (in thêm chi phí g)
 ```
+
+Phím tắt trên web: H / S / F chọn Hill / SA / RBFS. SA dùng random nên mỗi bài mẫu đi kèm một seed cố định;
+"Ngẫu nhiên" chọn cả bài lẫn seed mới.
 
 Phím tắt trong app: B / D / U chọn BFS / DFS / UCS.
 

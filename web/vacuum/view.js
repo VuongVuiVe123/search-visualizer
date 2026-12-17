@@ -305,7 +305,7 @@ const View = {
     T("Đích", xr, 30, { s: 14, b: 1, c: COL.green, a: "right", v: "middle" });
     T(`robot ở ${E.goal[0]}, sạch hết`, xr, 50, { s: 13, c: COL.text, a: "right", v: "middle" });
   },
-  extraButtons() { return [{ w: 140, label: this.replay ? "Dừng robot" : "Chạy lời giải", key: "replay", active: !!this.replay }]; },
+  extraButtons(E) { return [{ w: 140, label: this.replay ? "Dừng robot" : E.algos[E.algo].replay || "Chạy lời giải", key: "replay", active: !!this.replay }]; },
   keys: { v: "replay" },
   press(key, E) { if (key === "replay") this.startReplay(E); },
 
@@ -325,8 +325,8 @@ const View = {
 
   startReplay(E) {
     if (this.replay) { this.replay = null; return; }
-    if (!E.rec.solution.length) { E.toast = ["Chưa có lời giải để chạy.", 3]; return; }
-    const path = E.events[E.events.length - 1].path;
+    if (!E.rec.solution.length) { E.toast = [E.mode ? "Chưa đi bước nào, không có gì để chạy." : "Chưa có lời giải để chạy.", 3]; return; }
+    const path = E.replayPath();
     E.playing = false; E.seek(E.events.length - 1);
     this.replay = { states: path.map(e => E.rec.nodes[e].state), t: 0, step: 1.2, k: 0 };
   },
@@ -438,14 +438,14 @@ const View = {
     panel(r, "nút đang xét", COL.orange);
     const [tag, tagCol] = E.nodeTag(ev);
     T(tag, r.x + r.w - 14, r.y + 12, { s: 12, c: tagCol, a: "right" });
-    nc.draw("node", COL.orange, ev.nodeState);
+    nc.draw(E.nodeLabel(), COL.orange, ev.nodeState);
     if (ev.act) {
       const y = nc.rect.y + nc.rect.h + 6, cx = r.x + r.w / 2;
       fillRR(cx - 80, y, 160, 22, 11, css(shade(E.acc, 0.3))); strokeRR(cx - 80, y, 160, 22, 11, css(E.acc), 2);
       T({ Suck: "↓ Suck (hút bụi)", Left: "← Left", Right: "Right →" }[ev.act], cx, y + 11, { s: 14, b: 1, c: E.acc, a: "center", v: "middle" });
     }
     const border = E.verdictColor(vb), ctag = E.childTag(ev);
-    cc.draw("child", border, ev.child ? ev.child.state : (this.lastChild || ev.nodeState));
+    cc.draw(E.childLabel(ev), border, ev.child ? ev.child.state : (this.lastChild || ev.nodeState));
     if (ctag) T(ctag, cc.rect.x + cc.rect.w - 10, cc.rect.y + 4, { s: 12, b: 1, c: COL.gold, a: "right" });
     if (E.isRejected(vb) && ev.child) { ctx.fillStyle = `rgba(255,98,112,${0.27 * (0.5 + 0.5 * Math.sin(p * 12))})`; ctx.fillRect(cc.rect.x, cc.rect.y, cc.rect.w, cc.rect.h); }
     E.drawVerdict(r, cc.rect.y + cc.rect.h + 8, ev, { rowH: 22, lampR: 6, fs: 11, bw: 240, bh: 28, bdy: 48 });
@@ -469,7 +469,12 @@ const View = {
       else if (key === "minus" || key === "plus") {
         const n = Math.max(2, Math.min(6, ed.n + (key === "plus" ? 1 : -1)));
         if (n !== ed.n) { const lastGoal = ed.gpos >= ed.n - 1; ed.dirt = ed.dirt.slice(0, n); while (ed.dirt.length < n) ed.dirt.push(true); ed.pos = Math.min(ed.pos, n - 1); ed.gpos = lastGoal ? n - 1 : Math.min(ed.gpos, n - 1); ed.n = n; }
-      } else if (key === "apply") { this.active = false; E.preset = -1; E.load(makeState(ed.pos, ed.dirt), makeGoal(ed.n, ed.gpos)); }
+      } else if (key === "apply") {
+        this.active = false;
+        const init = makeState(ed.pos, ed.dirt), goal = makeGoal(ed.n, ed.gpos);
+        if (E.mode === "rbfs" && !E.quick(init, goal)) { E.toast = [`Bài quá lớn với RBFS (phải sinh hơn ${E.algos.rbfs.limit} nút), giữ bài cũ.`, 3.5]; return; }
+        E.preset = -1; E.load(init, goal);
+      }
     },
     click(m, E) {
       for (const b of this.buttons()) if (inRect(m, b)) { this.press(b.key, E); return; }

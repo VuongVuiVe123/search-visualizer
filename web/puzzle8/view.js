@@ -85,7 +85,7 @@ const View = {
   subtitle() { return "8-puzzle · từng dòng code sáng lên trên hình"; },
   anchors() { return { child: [this.childBoard.cx, this.childBoard.cy], node: [this.nodeBoard.cx, this.nodeBoard.cy] }; },
   drawCard(state, cx, cy, w, h, sc, al) { return drawCached("p8:" + sk(state), w, h, (g, pw, ph) => drawMiniBoard(g, pw, ph, state), cx, cy, sc, al); },
-  extraButtons() { return [{ w: 140, label: this.replay ? "Dừng" : "Chạy lời giải", key: "replay", active: !!this.replay }]; },
+  extraButtons(E) { return [{ w: 140, label: this.replay ? "Dừng" : E.algos[E.algo].replay || "Chạy lời giải", key: "replay", active: !!this.replay }]; },
   keys: { v: "replay" },
   press(key, E) { if (key === "replay") this.startReplay(E); },
   drawGoal(xr, E) {
@@ -110,8 +110,8 @@ const View = {
   /* ---------- chạy lời giải: bàn cờ lớn trượt lần lượt từng nước từ đầu tới đích ---------- */
   startReplay(E) {
     if (this.replay) { this.replay = null; return; }
-    if (!E.rec.solution.length) { E.toast = ["Chưa có lời giải để chạy.", 3]; return; }
-    const path = E.events[E.events.length - 1].path;
+    if (!E.rec.solution.length) { E.toast = [E.mode ? "Chưa đi bước nào, không có gì để chạy." : "Chưa có lời giải để chạy.", 3]; return; }
+    const path = E.replayPath();
     E.playing = false; E.seek(E.events.length - 1);
     this.replay = { states: path.map(e => E.rec.nodes[e].state), t: 0, step: 0.8, k: -1 };
   },
@@ -138,9 +138,9 @@ const View = {
     if (this.replay) { this.drawReplay(E); return; }
     const r = { x: 1032, y: 92, w: 356, h: 540 }, nb = this.nodeBoard, cb = this.childBoard, vb = ev.verdict;
     panel(r, "nút đang xét", COL.orange);
-    T("node", nb.x - 2, nb.y - 20, { s: 15, b: 1, c: COL.orange });
+    T(E.nodeLabel(), nb.x - 2, nb.y - 20, { s: 15, b: 1, c: COL.orange });
     const [tag, tagCol] = E.nodeTag(ev);
-    T(tag, nb.x + nb.size + 2, nb.y - 19, { s: 14, c: tagCol, a: "right" });
+    T(tag, r.x + r.w - 14, nb.y - 19, { s: 14, c: tagCol, a: "right" });
     nb.draw(COL.orange);
     if (ev.act) {
       const cx = r.x + r.w / 2, y = nb.y + nb.size + 12;
@@ -149,8 +149,8 @@ const View = {
       T(`${g}  ${ev.act}`, cx, y + 15, { s: 18, b: 1, c: E.acc, a: "center", v: "middle" });
     }
     const border = E.verdictColor(vb), ctag = E.childTag(ev);
-    T("child", cb.x - 2, cb.y - 20, { s: 15, b: 1, c: border });
-    if (ctag) T(ctag, cb.x + cb.size + 2, cb.y - 19, { s: 14, c: COL.gold, a: "right" });
+    T(E.childLabel(ev), cb.x - 2, cb.y - 20, { s: 15, b: 1, c: border });
+    if (ctag) T(ctag, r.x + r.w - 14, cb.y - 19, { s: 14, c: COL.gold, a: "right" });
     cb.draw(border, cb.alpha);
     if (E.isRejected(vb) && ev.child) { ctx.fillStyle = `rgba(255,98,112,${0.27 * (0.5 + 0.5 * Math.sin(p * 12))})`; ctx.fillRect(cb.x, cb.y, cb.size, cb.size); }
     E.drawVerdict(r, cb.y + cb.size + 12, ev);
@@ -171,7 +171,7 @@ const View = {
     T("các nước tiếp theo", r.x + 24, by + 24, { s: 13, b: 1, c: COL.muted });
     const next = sol.slice(k, k + 12).map(a => ({ "Lên": "↑", "Xuống": "↓", "Trái": "←", "Phải": "→" }[a])).join("  ");
     T(next || "—", r.x + 24, by + 46, { s: 18, b: 1, c: COL.text });
-    T(`Lời giải ${n} bước · bấm "Dừng" hoặc phím V để thoát`, cx, r.y + r.h - 28, { s: 12, c: COL.muted, a: "center" });
+    T(`${E.mode === "hill" ? "Đường leo" : E.mode === "sa" ? "Đường đi" : "Lời giải"} ${n} bước · bấm "Dừng" hoặc phím V để thoát`, cx, r.y + r.h - 28, { s: 12, c: COL.muted, a: "center" });
   },
 
   /* ---------- hộp thoại tự đặt trạng thái đầu / đích ---------- */
@@ -197,6 +197,7 @@ const View = {
       const big = E.isIDS ? `cần lời giải sâu hơn ${al.maxDepth} bước hoặc phải sinh hơn ${al.limit} nút`
         : E.isDLS ? `cần giới hạn quá ${al.maxDepth} hoặc phải sinh hơn ${al.limit} nút` : `phải mở hơn ${al.limit} nút`;
       if (!st) { ed.ok = false; ed.col = COL.orange; ed.msg = `Giải được nhưng quá lớn: ${nm} ${big}, khó theo dõi. Hãy đặt gần đích hơn.`; }
+      else if (E.mode) { ed.ok = true; ed.col = st[3] ? COL.green : COL.orange; ed.msg = st[2]; }
       else if (st[0] === 0) { ed.ok = true; ed.col = COL.green; ed.msg = "Trạng thái đầu đã bằng đích: 0 bước."; }
       else if (E.isIDS) { ed.ok = true; ed.col = COL.green; ed.msg = `IDS tìm được lời giải ${st[0]} bước ở vòng depth = ${st[2]}, sinh ${st[1]} nút qua mọi vòng.`; }
       else if (E.isDLS) { ed.ok = true; ed.col = COL.green; ed.msg = `DLS tìm được lời giải ${st[0]} bước với giới hạn limit = ${st[2]}, sinh ${st[1]} nút.`; }

@@ -7,8 +7,10 @@ Mỗi bài toán (xem thư mục problems/) đưa vào:
     result          hàm result(state, action)     -> trạng thái mới sau hành động
     step_cost       hàm step_cost(state, action)  -> chi phí của một bước đi (UCS dùng)
                     bỏ trống thì mọi bước đều tốn 1
-    heuristic       hàm heuristic(state, goal)    -> ước lượng chi phí còn lại tới đích (Greedy, A* dùng)
+    heuristic       hàm heuristic(state, goal)    -> ước lượng chi phí còn lại tới đích (Greedy, A*, RBFS dùng)
                     bỏ trống thì luôn bằng 0
+    value           hàm value(state, goal)        -> độ "tốt" của trạng thái, càng lớn càng tốt (Hill Climbing,
+                    Simulated Annealing dùng); bỏ trống thì luôn bằng 0
 """
 
 
@@ -22,15 +24,21 @@ def zero_heuristic(state, goal):
     return 0
 
 
+def no_value(state, goal):
+    """VALUE mặc định: luôn bằng 0 (bài toán nên tự định nghĩa hàm value)."""
+    return 0
+
+
 class Problem:
     def __init__(self, initial_state, goal_condition, actions, result, step_cost=unit_step_cost,
-                 heuristic=zero_heuristic):
+                 heuristic=zero_heuristic, value=no_value):
         self.initial_state = initial_state
         self.goal_condition = goal_condition
         self.actions = actions
         self.result = result
         self.step_cost = step_cost
         self.heuristic = heuristic
+        self.value = value
 
 
 def is_goal(problem, state):

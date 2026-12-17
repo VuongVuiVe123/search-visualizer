@@ -7,12 +7,19 @@
     python run_console.py dls puzzle8 2    DLS giới hạn độ sâu 2 (bỏ số thì chạy lần lượt giới hạn 1 và 2)
     python run_console.py ids puzzle8      IDS (gọi DLS với giới hạn 0, 1, 2, ... tới khi hết "cutoff")
     python run_console.py astar puzzle8    A* (in thêm chi phí g); greedy: Greedy Best-First Search
+    python run_console.py hill puzzle8     Hill Climbing (in đường leo và VALUE từng bước)
+    python run_console.py sa puzzle8 5     Simulated Annealing với random.seed(5) (bỏ số thì seed 1)
+    python run_console.py rbfs puzzle8     RBFS (in thêm chi phí g)
 
 Trạng thái đầu / đích lấy từ INITIAL_STATE / GOAL_STATE trong problems/<tên bài>.py.
 """
 import sys
 
-from core.algorithms import ALGORITHMS, DEEPENING_ALGORITHMS, DLS
+import random
+
+from core.algorithms import (ALGORITHMS, DEEPENING_ALGORITHMS, DLS, HILL_CLIMBING, RECURSIVE_ALGORITHMS,
+                             SIMULATED_ANNEALING, schedule)
+from core.local_search import value_of
 from problems import PROBLEMS
 
 
@@ -53,13 +60,45 @@ def main_dls(problem, limits):
         in_ket_qua(DLS(problem, limit), limit)
 
 
+def main_hill(problem):
+    current, path = HILL_CLIMBING(problem)
+    for i in range(len(path)):
+        print("Bước", i, "- VALUE =", value_of(problem, path[i]))
+        print_state(path[i])
+    if current == problem.goal_condition:
+        print("Tới đích sau", len(path) - 1, "bước leo")
+    else:
+        print("Dừng sau", len(path) - 1, "bước leo: kẹt ở cực đại cục bộ, chưa tới đích")
+
+
+def main_sa(problem, seed):
+    random.seed(seed)
+    current, history = SIMULATED_ANNEALING(problem, schedule)
+    for t, T, before, next_state, delta, outcome in history:
+        if outcome != "từ chối":
+            print("t =", t, "| T =", round(T, 3), "| delta =", delta, "|", outcome)
+    nhan = sum(1 for row in history if row[5] != "từ chối")
+    print("Số lần lặp:", len(history), "| nhận:", nhan, "| từ chối:", len(history) - nhan)
+    print("Trạng thái cuối (VALUE =", value_of(problem, current), "):")
+    print_state(current)
+    print("Tới đích" if current == problem.goal_condition else "Chưa tới đích")
+
+
 def main(algo="dfs", problem_id="vacuum", limit=None):
     pmod = PROBLEMS[problem_id]
     problem = pmod.make_problem(pmod.INITIAL_STATE, pmod.GOAL_STATE)
     if algo == "dls":
         main_dls(problem, [int(limit)] if limit is not None else [1, 2])
         return
-    if algo in DEEPENING_ALGORITHMS:
+    if algo == "hill":
+        main_hill(problem)
+        return
+    if algo == "sa":
+        main_sa(problem, int(limit) if limit is not None else 1)
+        return
+    if algo in RECURSIVE_ALGORITHMS:
+        path = RECURSIVE_ALGORITHMS[algo](problem)
+    elif algo in DEEPENING_ALGORITHMS:
         result = DEEPENING_ALGORITHMS[algo](problem)
         path = None if result == "failure" else result
     else:
@@ -67,7 +106,7 @@ def main(algo="dfs", problem_id="vacuum", limit=None):
     if path is None:
         print("Không tìm thấy lời giải")
         return
-    show_cost = algo in ("ucs", "greedy", "astar")
+    show_cost = algo in ("ucs", "greedy", "astar", "rbfs")
     total = 0
     for i in range(len(path)):
         if i > 0:
