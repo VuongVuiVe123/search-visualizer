@@ -5,7 +5,7 @@
    và các khung chung (code sáng dòng, bảng node, frontier, explored, điều khiển).
    Mỗi bài toán chỉ cần viết một "view" (xem web/puzzle8/view.js, web/vacuum/view.js).
    Hill Climbing, Simulated Annealing và RBFS vẽ các khung theo kiểu riêng (E.mode): xem web/shared/local.js;
-   AND-OR Search và Local Beam Search: xem web/shared/belief.js.
+   AND-OR Search và Local Beam Search: xem web/shared/belief.js; cây OR / AND của AND-OR: web/shared/andtree.js.
 
    Tệp này CHỈ VẼ. Thuật toán nằm ở core/, bài toán (trạng thái đầu, đích, bài mẫu)
    nằm ở problems/, việc ghi lại từng bước nằm ở tracing/ (đều là Python).
@@ -131,6 +131,7 @@ class Rec {
     this.events = d.events; this.solution = d.solution; this.nodes = d.nodes;
     this.cutoffs = d.cutoffs || []; this.limit = d.limit; this.result = d.result;
     this.seed = d.seed; this.series = d.series || []; this.vmin = d.vmin; this.vmax = d.vmax;
+    this.atree = d.tree || null;            // AND-OR: cây đầy đủ như vẽ trên bảng (xem andor_tree trong tracing/belief_tracer.py)
     this.planLines = d.planLines || null; this.model = d.model || null; this.k = d.k; this.found = !!d.found;
     for (const n of this.nodes) n.key = sk(n.state);
     if (d.series) {
@@ -212,6 +213,8 @@ const E = {
   get mode() { return this.algos[this.algo].mode || null; },
   /* AND-OR Search, Local Beam Search: vẽ ở web/shared/belief.js. */
   get isBelief() { return this.mode === "andor" || this.mode === "beam"; },
+  /* AND-OR có khung cây OR / AND (andtree.js; trang HTML cũ trong cache có thể chưa nạp tệp này). */
+  get hasTree() { return this.mode === "andor" && typeof this.drawAndTree === "function"; },
   qmax() {
     const L = this.view.layout;
     if (this.mode) return Math.min(L.qmax, Math.floor((this.limitX() - 30 - L.qx) / L.qp));   // chừa chỗ cho hộp thông tin
@@ -289,6 +292,7 @@ const E = {
     this.animTab = new Map(); this.animQ = new Map(); this.animE = new Map();
     this.scroll = 0; this.lamps = [[70, 80, 100], [70, 80, 100]];
     this.bannerKey = null; this.bannerAge = 1; this.layoutTn = -1;
+    if (this.hasTree) this.treeReset();
     this.view.onLoad(this);
   },
 
@@ -319,6 +323,7 @@ const E = {
 
   /* Nút − / + giới hạn độ sâu của DLS: chạy lại cùng bài với limit mới. */
   changeLimit(d) {
+    if (this.mode === "andor") { if (this.hasTree && this.showTree) this.changeTreeDepth(d); return; }      // AND-OR: giới hạn độ sâu của cây vẽ ra
     if (!this.isDLS || this.isIDS) return;
     const al = this.algos[this.algo], L = Math.max(0, Math.min(al.maxDepth, this.limit + d));
     if (L === this.limit) { this.toast = [L === 0 ? "Giới hạn nhỏ nhất là 0." : `Giới hạn lớn nhất trên giao diện là ${al.maxDepth}.`, 2.5]; return; }
@@ -342,6 +347,8 @@ const E = {
     else if (key === "fast") this.speedI = Math.min(SPEEDS.length - 1, this.speedI + 1);
     else if (key.startsWith("alg_")) this.setAlgo(key.slice(4));
     else if (key === "lim_dec" || key === "lim_inc") this.changeLimit(key === "lim_inc" ? 1 : -1);
+    else if (key === "tree_dec" || key === "tree_inc") this.changeLimit(key === "tree_inc" ? 1 : -1);
+    else if (key === "tree") { if (this.hasTree) this.toggleTree(); }
     else if (/^p\d$/.test(key)) { const p = this.presets[+key[1]]; if (p) { this.preset = +key[1]; this.load(p[1], p[2], p[3]); } }
     else if (key === "rand") { const [i, g, l] = this.view.randomPuzzle(this); this.preset = -1; this.load(i, g, l); }
     else if (key === "edit") this.view.editor.open(this);
@@ -364,6 +371,7 @@ const E = {
       const lx = this.limitX(), ly = L.qy + 42;
       b.push({ x: lx, y: ly, w: 44, h: 40, label: "−", key: "lim_dec" }, { x: lx + 156, y: ly, w: 44, h: 40, label: "+", key: "lim_inc" });
     }
+    if (this.hasTree) b.push(...this.treeButtons());
     this.buttons = b;
   },
 
@@ -414,6 +422,7 @@ const E = {
     this.capAge += dt;
     this.view.update(dt, ev, this);
     if (this.mode !== "sa") this.updateTable(dt);
+    if (this.hasTree && this.showTree) this.updateTree(dt);
     this.updateQueue(dt); this.updateExplored(dt);
     this.buildButtons();
   },
@@ -484,8 +493,10 @@ const E = {
     }
     this.sets = { fr: new Set(ev.frontier), ex: new Set(ex), path: new Set(ev.path) };
     this.drawCode(ev);
-    if (this.mode === "sa") this.drawChart(ev); else if (this.mode === "andor" && this.showPlan) this.drawPlan(); else this.drawTable(ev, p);
+    const tree = this.hasTree && this.showTree;
+    if (this.mode === "sa") this.drawChart(ev); else if (this.mode === "andor" && this.showPlan) this.drawPlan(); else if (!tree) this.drawTable(ev, p);
     this.view.drawMain(ev, p, this);
+    if (tree) this.drawAndTree(ev);
     if (this.mode) this.drawLocal(ev, p);
     else if (this.isDLS) { this.drawStack(ev); this.drawCutoffs(ev); } else { this.drawQueue(ev, p); this.drawExplored(ev); }
     this.drawControls(); this.drawHeader(ev);
@@ -795,13 +806,14 @@ const E = {
     if (V.editor.active) { V.editor.click(m, this); return; }
     for (const b of this.buttons) if (inRect(m, b)) { this.press(b.key); return; }
     for (const k of this.keys) if (inRect(m, this.swRects[k])) { this.press("alg_" + k); return; }
+    if (this.treePointerDown && this.treePointerDown(m)) return;
     if (m.y >= L.barY - 6 && m.y <= L.barY + 10 && m.x >= 12 && m.x <= W - 12) this.seek(Math.floor((m.x - 12) / (W - 24) * this.events.length));
     else if (V.pointerDown) V.pointerDown(m, this);
   },
   keyDown(e) {
     const V = this.view;
     if (V.editor.active) { V.editor.key(e, this); return; }
-    const k = e.key, map = Object.assign({ " ": "play", ArrowRight: "next", ArrowLeft: "back", n: "node", r: "reset", ArrowUp: "fast", ArrowDown: "slow", g: "rand", t: "edit", 1: "p0", 2: "p1", 3: "p2", 4: "p3", "[": "lim_dec", "]": "lim_inc" }, V.keys || {});
+    const k = e.key, map = Object.assign({ " ": "play", ArrowRight: "next", ArrowLeft: "back", n: "node", r: "reset", ArrowUp: "fast", ArrowDown: "slow", g: "rand", t: "edit", 1: "p0", 2: "p1", 3: "p2", 4: "p3", "[": "lim_dec", "]": "lim_inc", c: "tree" }, V.keys || {});
     this.keys.forEach(a => { map[this.algos[a].hotkey || this.algos[a].name[0].toLowerCase()] = "alg_" + a; });
     if (map[k]) { e.preventDefault(); this.press(map[k]); }
   },

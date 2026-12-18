@@ -56,6 +56,7 @@ web/                     ④ GIAO DIỆN WEB (chỉ vẽ)
   shared/local.js        khung riêng cho Hill (SUCCESSORS, PATH), SA (biểu đồ VALUE / T, NHIỆT ĐỘ, TRAIL),
                          RBFS (CALL STACK kèm f_limit, SUCCESSORS kèm f)
   shared/belief.js       khung riêng cho AND-OR (PATH, KẾT QUẢ, kế hoạch có điều kiện) và Beam (STATES, SUCCESSORS)
+  shared/andtree.js      cây AND-OR (trạng thái → OR → hành động → AND → mọi kết quả) như vẽ trên bảng
   puzzle8/               trang + view.js (vẽ bàn cờ 3x3)
   vacuum/                trang + view.js (vẽ ngôi nhà isometric)
   manifest.json          danh sách tệp Python trình duyệt cần nạp
@@ -152,6 +153,12 @@ python run_console.py beam puzzle8 1 # Local Beam Search k = 3 với random.seed
 Phím tắt trên web: H / S / F chọn Hill / SA / RBFS, O / K chọn AND-OR / Beam. SA và Beam dùng random nên mỗi bài mẫu
 đi kèm một seed cố định; "Ngẫu nhiên" chọn cả bài lẫn seed mới. Beam không dùng trạng thái đầu: nó tự sinh k trạng thái
 ngẫu nhiên. AND-OR: nút "Xem kế hoạch" đổi bảng node thành kế hoạch có điều kiện (in như notebook).
+
+AND-OR còn có khung "cây AND-OR" (bật sẵn; nút "Ẩn cây" / "Xem cây" hoặc phím C), vẽ như trên bảng: trạng thái → OR →
+hành động → AND → mọi kết quả, lá ghi goal / loop. Cây vẽ đầy đủ (một kết quả loop không chặn các kết quả khác của nút
+AND); vết chạy của AND_OR_SEARCH tô lên trên: viền cam = đang xét / trên path, xanh lơ = kết quả đang xét, xanh lá = có
+kế hoạch, đỏ = failure, xám = thuật toán chưa / không xét tới. Nút − / + (phím [ ]) đặt giới hạn độ sâu để chỉ hiện một
+phần cây (nút bị cắt ghi số nút ẩn); kéo chuột để di chuyển, lăn chuột để phóng to. Bản pygame có cùng khung cây.
 
 Phím tắt trong app: B / D / U chọn BFS / DFS / UCS.
 

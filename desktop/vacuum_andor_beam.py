@@ -664,6 +664,48 @@ def plan_size(plan):
     return 1 + sum(plan_size(sub) for sub in plan[1].values())
 
 
+TREE_CAP = 1200
+
+
+def andor_tree(problem, cap=TREE_CAP):
+    root = problem.initial_state
+    nodes = [[root, None, 0, None, 0, "goal" if is_goal(problem, root) else "open"]]
+    paths, level, depth = [()], [0] if nodes[0][5] == "open" else [], 0
+    while level:
+        new = []
+        for i in level:
+            st = nodes[i][0]
+            for action in problem.actions(st):
+                for k, nxt in enumerate(problem.results(st, action)):
+                    new.append((nxt, i, action, k))
+        if not new or len(nodes) + len(new) > cap:
+            return nodes, depth, not new
+        depth += 1
+        nxt_level = []
+        for st, i, action, k in new:
+            path = paths[i] + (nodes[i][0],)
+            kind = "goal" if is_goal(problem, st) else "loop" if st in path else "open"
+            nodes[i][5] = "or"
+            nodes.append([st, i, depth, action, k, kind])
+            paths.append(path)
+            if kind == "open":
+                nxt_level.append(len(nodes) - 1)
+        level = nxt_level
+    return nodes, depth, True
+
+
+def tree_index(tree_nodes, rec_nodes):
+    key = {(n[1], n[3], n[4]): i for i, n in enumerate(tree_nodes) if n[1] is not None}
+    out = []
+    for n in rec_nodes:
+        if n["parent"] is None:
+            out.append(0)
+        else:
+            p = out[n["parent"]]
+            out.append(None if p is None else key.get((p, n["action"], n["k"])))
+    return out
+
+
 class AndOrRecorder(Recorder):
     KIND = {"ao_end": "done"}
 
@@ -678,6 +720,8 @@ class AndOrRecorder(Recorder):
         self.plan = self.result
         self.lines = plan_lines(self.result)
         self.replay_states, self.replay_actions = plan_states(self.result, self.init)
+        self.tree_nodes, self.tree_max, self.tree_complete = andor_tree(self.problem)
+        self.tree_idx = tree_index(self.tree_nodes, self.nodes)
 
     @staticmethod
     def new_view():
@@ -1687,6 +1731,375 @@ def render_code_lines(code, avail_w, size):
     return out, size
 
 
+TREE_TOP, TREE_MIN, TREE_GAP = 12, 0.6, 14
+TREE_OR_R, TREE_OR_DY, TREE_AND_RX, TREE_AND_RY, TREE_AND_DY = 14, 26, 24, 13, 74
+TREE_GREY = (96, 110, 142)
+TREE_EDGE = {"ok": GREEN, "fail": shade(RED, 0.85), "active": CYAN, "tried": BLUE, "none": TREE_GREY}
+TREE_CARD = {"goal": GOLD, "plan": GREEN, "cycle": RED, "fail": RED, "seen": BLUE}
+TREE_LEGEND = [("đang xét", ORANGE), ("kết quả đang xét", CYAN), ("có kế hoạch", GREEN), ("failure", RED),
+               ("chưa / không xét", TREE_GREY)]
+
+
+class TreeMixin:
+    show_tree = True
+    tree_depth = 1
+    tree_zoom = 1.0
+    tree_cam = None
+    tree_manual = None
+    tree_drag = None
+    tl = None
+
+    def tree_on(self):
+        return self.kind == "andor" and self.show_tree
+
+    def tree_area(self):
+        L = self.LAYOUT
+        return pygame.Rect(L.tab.x, L.code.y, L.W - 12 - L.tab.x, L.code.h)
+
+    def tree_view(self):
+        a = self.tree_area()
+        return pygame.Rect(a.x + 8, a.y + 42, a.w - 16, a.h - 42 - 34)
+
+    def ret_of(self, n):
+        return n["ret"] if n["ret_at"] is not None and n["ret_at"] <= self.session.player.i else None
+
+    def tree_prep(self):
+        rec = self.session.rec
+        tp = getattr(rec, "tp", None)
+        if tp is not None:
+            return tp
+        nodes = [dict(state=n[0], parent=n[1], depth=n[2], action=n[3], k=n[4], kind=n[5], size=0) for n in rec.tree_nodes]
+        groups = [[] for _ in nodes]
+        for i, n in enumerate(nodes):
+            if n["parent"] is None:
+                continue
+            gs = groups[n["parent"]]
+            if not gs or n["k"] == 0:
+                gs.append(dict(act=n["action"], ids=[]))
+            gs[-1]["ids"].append(i)
+        for i in range(len(nodes) - 1, 0, -1):
+            nodes[nodes[i]["parent"]]["size"] += 1 + nodes[i]["size"]
+        eid = [None] * len(nodes)
+        for e, t in enumerate(rec.tree_idx):
+            if t is not None:
+                eid[t] = e
+        visit = [None] * len(rec.nodes)
+        for i, ev in enumerate(rec.events):
+            for e in ev["stack"]:
+                if visit[e] is None:
+                    visit[e] = i
+        rec.tp = dict(nodes=nodes, groups=groups, eid=eid, idx=rec.tree_idx, visit=visit, max_d=max(1, rec.tree_max),
+                      complete=rec.tree_complete)
+        return rec.tp
+
+    def tree_layout(self, lim):
+        tp, M = self.tree_prep(), self.M
+        nodes, groups, ch = tp["nodes"], tp["groups"], M.cell_h
+        lev, slot = ch + 122, max(M.cell_w, 56) + TREE_GAP
+        pos, gpos = {}, {}
+        box = [0.0, 0.0]
+
+        def place(i):
+            y = TREE_TOP + nodes[i]["depth"] * lev + ch / 2
+            box[1] = max(box[1], y)
+            if nodes[i]["depth"] >= lim or not groups[i]:
+                pos[i] = (box[0] + slot / 2, y)
+                box[0] += slot
+                return
+            for gi, g in enumerate(groups[i]):
+                for j in g["ids"]:
+                    place(j)
+                gpos[(i, gi)] = ((pos[g["ids"][0]][0] + pos[g["ids"][-1]][0]) / 2, y + ch / 2 + TREE_AND_DY)
+            pos[i] = ((gpos[(i, 0)][0] + gpos[(i, len(groups[i]) - 1)][0]) / 2, y)
+
+        place(0)
+        return dict(pos=pos, gpos=gpos, lim=lim, w=max(box[0], slot), h=box[1] + ch / 2 + 34)
+
+    def tree_reset(self):
+        self.tree_zoom, self.tree_cam, self.tree_manual, self.tree_drag, self.tl = 1.0, None, None, None, None
+        tp, v = self.tree_prep(), self.tree_view()
+        d = tp["max_d"]
+        while d > 1:
+            t = self.tree_layout(d)
+            if min(v.w / t["w"], v.h / t["h"]) >= 0.75:
+                break
+            d -= 1
+        self.tree_depth = d
+
+    def change_tree_depth(self, d):
+        if not self.tree_on():
+            return
+        tp = self.tree_prep()
+        v = max(1, min(tp["max_d"], self.tree_depth + d))
+        if v == self.tree_depth:
+            if v == 1:
+                msg = "Giới hạn nhỏ nhất là độ sâu 1."
+            elif tp["complete"]:
+                msg = f"Cây chỉ sâu tới {tp['max_d']}: đang hiện hết."
+            else:
+                msg = f"Chỉ dựng cây tới độ sâu {tp['max_d']} (sâu hơn thì quá nhiều nút)."
+            self.toast = (msg, 3.0)
+            return
+        self.tree_depth, self.tree_zoom, self.tree_manual = v, 1.0, None
+
+    def toggle_tree(self):
+        if self.kind != "andor":
+            return
+        self.show_tree = not self.show_tree
+        if self.show_tree:
+            self.session.show_plan = False
+            self.tree_manual = None
+
+    def tree_buttons(self):
+        if self.kind != "andor":
+            return []
+        if not self.show_tree:
+            tab = self.LAYOUT.tab
+            out = [Button((tab.right - 100, tab.y + 6, 90, 28), "Xem cây", "tree")]
+        else:
+            a = self.tree_area()
+            xr = a.right - 10
+            out = [Button((xr - 84, a.y + 7, 84, 28), "Ẩn cây", "tree"), Button((xr - 128, a.y + 7, 32, 28), "+", "tree_inc"),
+                   Button((xr - 292, a.y + 7, 32, 28), "−", "tree_dec")]
+        for b in out:
+            b.font_size = 15
+        return out
+
+    def trace_status(self, e, ev, tp):
+        if e is None or e >= ev["tn"]:
+            return "none"
+        nodes = self.session.rec.nodes
+        n = nodes[e]
+        r = self.ret_of(n)
+        if r:
+            return r
+        if tp["visit"][e] is not None and tp["visit"][e] <= self.session.player.i:
+            return "seen"
+        p = n["parent"]
+        if p is None:
+            return "wait"
+        if self.ret_of(nodes[p]):
+            return "skip"
+        for c in range(e + 1, ev["tn"]):
+            if nodes[c]["parent"] == p and nodes[c]["k"] == 0:
+                return "skip"
+        for c in range(e - n["k"], e):
+            if self.ret_of(nodes[c]) in ("cycle", "fail"):
+                return "skip"
+        return "wait"
+
+    def group_status(self, g, ev, tp):
+        nodes = self.session.rec.nodes
+        es = [tp["eid"][i] for i in g["ids"]]
+        es = [e for e in es if e is not None and e < ev["tn"]]
+        if not es:
+            return "none"
+        rs = [self.ret_of(nodes[e]) for e in es]
+        if any(r in ("cycle", "fail") for r in rs):
+            return "fail"
+        if len(es) == len(g["ids"]) and all(r in ("goal", "plan") for r in rs):
+            return "ok"
+        outs = ev["outs"]
+        return "active" if outs and outs[0] == es[0] else "tried"
+
+    def tree_focus(self, ev, tp, t):
+        f = None
+        for e in (ev["child_eid"], ev["node_eid"]):
+            if e is not None and tp["idx"][e] is not None:
+                f = tp["idx"][e]
+                break
+        while f is not None and f not in t["pos"]:
+            f = tp["nodes"][f]["parent"]
+        return f
+
+    def update_tree(self, dt):
+        ev, v, tp = self.ev, self.tree_view(), self.tree_prep()
+        if self.tl is None or self.tl["lim"] != self.tree_depth:
+            self.tl = self.tree_layout(self.tree_depth)
+        t = self.tl
+        fit = min(1.0, v.w / t["w"], v.h / t["h"])
+        sc = max(fit, TREE_MIN) * self.tree_zoom
+        i = self.session.player.i
+        if self.tree_manual is not None and self.tree_manual[0] == i:
+            tx, ty = self.tree_manual[1], self.tree_manual[2]
+        else:
+            self.tree_manual = None
+            f = self.tree_focus(ev, tp, t)
+            fx, fy = (t["w"] / 2, 0) if f is None else t["pos"][f]
+            sw, sh = t["w"] * sc, t["h"] * sc
+            tx = (v.w - sw) / 2 if sw <= v.w else max(v.w - sw, min(0, v.w / 2 - fx * sc))
+            ty = 0 if sh <= v.h else max(v.h - sh, min(0, v.h * 0.42 - fy * sc))
+        if self.tree_cam is None:
+            self.tree_cam = [tx, ty, sc]
+        c = self.tree_cam
+        c[0], c[1], c[2] = sm(c[0], tx, 8, dt), sm(c[1], ty, 8, dt), sm(c[2], sc, 10, dt)
+
+    def tree_press(self, m):
+        if not self.tree_on() or self.tree_cam is None or not self.tree_view().collidepoint(m):
+            return False
+        self.tree_drag = (m[0], m[1], self.tree_cam[0], self.tree_cam[1])
+        return True
+
+    def tree_move(self, m):
+        d = self.tree_drag
+        if d is None or self.tree_cam is None:
+            return
+        x, y = d[2] + m[0] - d[0], d[3] + m[1] - d[1]
+        self.tree_manual = (self.session.player.i, x, y)
+        self.tree_cam[0], self.tree_cam[1] = x, y
+
+    def tree_wheel(self, m, up):
+        v = self.tree_view()
+        if not self.tree_on() or self.tree_cam is None or not v.collidepoint(m):
+            return
+        z = max(0.4, min(3.0, self.tree_zoom * (1.12 if up else 1 / 1.12)))
+        k = z / self.tree_zoom
+        px, py = m[0] - v.x, m[1] - v.y
+        c = self.tree_cam
+        self.tree_zoom = z
+        self.tree_manual = (self.session.player.i, px - (px - c[0]) * k, py - (py - c[1]) * k)
+
+    def draw_tree(self, s, ev):
+        a, v, M = self.tree_area(), self.tree_view(), self.M
+        panel(s, a, "cây AND-OR", GOLD)
+        G.rect(s, shade(GOLD, 0.45), a, 2, border_radius=14)
+        text(s, "OR: chọn MỘT hành động  ·  AND: MỌI kết quả phải có kế hoạch", font("segoeui", 13), MUTED, (a.x + 112, a.y + 13))
+        G.rect(s, (14, 20, 34), v, border_radius=10)
+        if self.tl is None or self.tree_cam is None:
+            self.tree_footer(s, ev, a, None)
+            return
+        tp, t, c = self.tree_prep(), self.tl, self.tree_cam
+        nodes, stack = tp["nodes"], set(ev["stack"])
+        bx = a.right - 10 - 260
+        text(s, f"độ sâu ≤ {self.tree_depth}", font("segoeui", 15, True), TEXT, (bx + 66, a.y + 16), "center")
+        text(s, f"{'cả cây' if tp['complete'] else 'dựng tới'} {tp['max_d']}  ·  phím [ ]", font("segoeui", 11), MUTED,
+             (bx + 66, a.y + 32), "center")
+        ox, oy, k = v.x + c[0], v.y + c[1], c[2]
+        kq = max(0.2, round(k * 40) / 40)
+        cw, ch = M.cell_w, M.cell_h
+
+        def P(x, y):
+            return (ox + x * k, oy + y * k)
+
+        st = {i: self.trace_status(tp["eid"][i], ev, tp) for i in t["pos"]}
+        setclip(s, v)
+        f_lab, f_and = font("segoeui", 13 * k, True), font("segoeui", 11 * k, True)
+        for i, (x, y) in t["pos"].items():
+            gs = tp["groups"][i]
+            if nodes[i]["depth"] >= t["lim"] or not gs:
+                continue
+            e, r = tp["eid"][i], st[i]
+            ory = y + ch / 2 + TREE_OR_DY
+            or_col = GREEN if r == "plan" else RED if r == "fail" else ORANGE if e is not None and e in stack else TREE_GREY
+            stat = [self.group_status(g, ev, tp) for g in gs]
+            last = max((gi for gi, x_ in enumerate(stat) if x_ != "none"), default=-1)
+            for gi, g in enumerate(gs):
+                gx, gy = t["gpos"][(i, gi)]
+                chosen = r == "plan" and gi == last
+                col = GREEN if chosen else TREE_EDGE[stat[gi]]
+                lw = 3 if chosen or stat[gi] == "active" else 2
+                G.line(s, col, P(x, ory + TREE_OR_R), P(gx, gy - TREE_AND_RY), max(1.0, lw * k))
+                for j in g["ids"]:
+                    kx, ky = t["pos"][j]
+                    quiet = st[j] in ("none", "skip", "wait")
+                    jc = GREEN if chosen else shade(TREE_GREY, 0.8) if quiet else col
+                    G.line(s, jc, P(gx, gy + TREE_AND_RY), P(kx, ky - ch / 2 - 2), max(1.0, (3 if chosen else 1.5) * k))
+                mx = x + (gx - x) * 0.55
+                my = ory + TREE_OR_R + (gy - TREE_AND_RY - ory - TREE_OR_R) * 0.55
+                lab = str(g["act"])
+                pw = tw(f_lab, lab) + 12 * k
+                cx, cy = P(mx, my)
+                pill = (cx - pw / 2, cy - 10 * k, pw, 20 * k)
+                G.rect(s, (14, 20, 34), pill, border_radius=int(10 * k))
+                G.rect(s, col, pill, 1, border_radius=int(10 * k))
+                tcol = GREEN if chosen else MUTED if stat[gi] == "none" else mix(col, TEXT, 0.4)
+                text(s, lab, f_lab, tcol, (cx, cy), "center")
+                ax, ay = P(gx, gy)
+                ell = (ax - TREE_AND_RX * k, ay - TREE_AND_RY * k, 2 * TREE_AND_RX * k, 2 * TREE_AND_RY * k)
+                G.ellipse(s, shade(col, 0.22), ell)
+                G.ellipse(s, col, ell, 2)
+                text(s, "AND", f_and, col, (ax, ay), "center")
+            G.line(s, or_col, P(x, y + ch / 2), P(x, ory - TREE_OR_R), max(1.0, 2 * k))
+            ocx, ocy = P(x, ory)
+            G.circle(s, or_col, (ocx, ocy), (TREE_OR_R + 1) * k)
+            G.circle(s, shade(or_col, 0.22), (ocx, ocy), (TREE_OR_R - 1) * k)
+            text(s, "OR", f_and, or_col, (ocx, ocy), "center")
+            if r == "fail":
+                text(s, "failure", font("segoeui", 12 * k, True), RED, (ocx + (TREE_OR_R + 6) * k, ocy), "midleft")
+        pulse = 0.5 + 0.5 * math.sin(pygame.time.get_ticks() / 220)
+        f_small, f_note = font("segoeui", 12 * k, True), font("segoeui", 12 * k)
+        for i, (x, y) in t["pos"].items():
+            cx, cy = P(x, y)
+            if cx < v.x - 90 or cx > v.right + 90 or cy < v.y - 90 or cy > v.bottom + 90:
+                continue
+            n, sst, e = nodes[i], st[i], tp["eid"][i]
+            quiet = sst in ("none", "wait", "skip")
+            r = self.draw_card(s, n["state"], cx, cy, cw * kq, ch * kq, 1.0, 0.4 if sst == "skip" else 0.75 if quiet else 1.0)
+            col, bw = TREE_CARD.get(sst, TREE_GREY), 1 if quiet else 2
+            if e is not None and e in stack:
+                col, bw = ORANGE, 2
+            if e is not None and e == ev["child_eid"]:
+                col, bw = CYAN, 3
+            if e is not None and e == ev["node_eid"]:
+                col, bw = mix(ORANGE, (255, 240, 200), pulse * 0.6), 3
+                G.rect(s, shade(ORANGE, 0.45), r.inflate(10, 10), 2, border_radius=10)
+            G.rect(s, col, r.inflate(2, 2), bw, border_radius=8)
+            ly = cy + (ch / 2 + 6) * k
+            al = 0.6 if quiet else 1.0
+            if n["kind"] == "goal":
+                text(s, "goal", f_lab, GOLD, (cx, ly), "midtop", alpha=al)
+            elif n["kind"] == "loop":
+                text(s, "loop", f_lab, RED, (cx, ly), "midtop", alpha=al)
+            elif n["depth"] >= t["lim"] and n["kind"] in ("or", "open"):
+                lab = "…" if n["kind"] == "open" else f"ẩn {'' if tp['complete'] else '≥'}{n['size']} nút"
+                text(s, lab, f_small, GREEN if sst == "plan" else RED if sst == "fail" else MUTED, (cx, ly), "midtop")
+            elif sst == "skip":
+                if n["depth"] < t["lim"] and tp["groups"][i]:
+                    text(s, "không xét", f_note, MUTED, (cx - (TREE_OR_R + 6) * k, cy + (ch / 2 + TREE_OR_DY) * k), "midright")
+                else:
+                    text(s, "không xét", f_note, MUTED, (cx, ly), "midtop")
+        s.set_clip(None)
+        sw, sh = t["w"] * k, t["h"] * k
+        if sw > v.w + 2:
+            p0, ln = self.tree_bar(-c[0] / sw * v.w, v.w * v.w / sw, v.w)
+            G.rect(s, PANEL_L, (v.x + p0, v.bottom - 5, ln, 4), border_radius=2)
+        if sh > v.h + 2:
+            p0, ln = self.tree_bar(-c[1] / sh * v.h, v.h * v.h / sh, v.h)
+            G.rect(s, PANEL_L, (v.right - 5, v.y + p0, 4, ln), border_radius=2)
+        self.tree_footer(s, ev, a, tp)
+
+    @staticmethod
+    def tree_bar(pos, length, view):
+        p0 = max(0.0, min(view - 8, pos))
+        return p0, max(8.0, min(length, view - p0))
+
+    def tree_footer(self, s, ev, a, tp):
+        y, x = a.bottom - 26, a.x + 14
+        vb = ev["verdict"]
+        if vb:
+            col, msg = VERDICT_COLOR[vb], VERDICT_TEXT[vb]
+            f = font("segoeui", 13, True)
+            w = tw(f, msg) + 22
+            G.rect(s, shade(col, 0.28), (x, y - 2, w, 22), border_radius=11)
+            G.rect(s, col, (x, y - 2, w, 22), 1, border_radius=11)
+            text(s, msg, f, col, (x + w / 2, y + 9), "center")
+            x += w + 14
+        ne = ev["node_eid"]
+        if tp is not None and ne is not None and self.session.rec.nodes[ne]["depth"] > self.tree_depth:
+            d = self.session.rec.nodes[ne]["depth"]
+            text(s, f"state đang xét ở độ sâu {d}, bị ẩn: bấm + để xem", font("segoeui", 13, True), ORANGE, (x, y + 9), "midleft")
+            return
+        hint, hf = "kéo: di chuyển · lăn chuột: phóng to", font("segoeui", 12)
+        hx = a.right - 14 - tw(hf, hint) - 16
+        for lab, col in TREE_LEGEND:
+            if x + tw(hf, lab) + 20 > hx:
+                break
+            G.rect(s, col, (x, y + 2, 14, 14), 2, border_radius=4)
+            text(s, lab, hf, MUTED, (x + 20, y + 9), "midleft")
+            x += tw(hf, lab) + 34
+        text(s, hint, hf, MUTED, (a.right - 14, y + 9), "midright")
+
+
 VERDICT_COLOR = {None: CYAN, "goal": GOLD, "cycle": RED, "try": CYAN, "and_ok": GREEN, "next": ORANGE, "or_ok": GOLD,
                  "or_fail": RED, "sub_ok": GREEN, "sub_fail": RED, "and_fail": RED, "plan": GREEN, "done_plan": GOLD,
                  "new": GREEN, "same": RED, "b_better": GREEN, "b_worse": MUTED, "pick": GREEN, "stop": RED}
@@ -1763,7 +2176,7 @@ class Belt:
         return sorted(self.anim.items(), key=lambda t: t[1][4], reverse=True)
 
 
-class SearchScreen:
+class SearchScreen(TreeMixin):
     LAYOUT = None
     CAPTION = ""
     SUBTITLE = ""
@@ -1886,6 +2299,8 @@ class SearchScreen:
         self.banner_key, self.banner_age = None, 1.0
         self.layout_key = None
         self.tpos, self.theads, self.ttotal = {}, [], 0
+        if self.kind == "andor":
+            self.tree_reset()
         self.on_loaded()
 
     @property
@@ -1938,6 +2353,12 @@ class SearchScreen:
             self.open_editor()
         elif key == "replay":
             ss.toggle_replay()
+            if self.kind == "andor" and ss.show_plan:
+                self.show_tree = False
+        elif key == "tree":
+            self.toggle_tree()
+        elif key in ("tree_dec", "tree_inc"):
+            self.change_tree_depth(1 if key == "tree_inc" else -1)
         self.show_notice()
 
     def apply_custom(self, init, goal):
@@ -1971,6 +2392,8 @@ class SearchScreen:
         self.bar_y = sm(self.bar_y, L.code.y + 36 + ev["line"] * self.lh, 30, dt)
         anc = self.anchors()
         self.update_table(dt, ev)
+        if self.tree_on():
+            self.update_tree(dt)
         top, bottom = ("stack", "outs") if self.kind == "andor" else ("beam", "pool")
         self.belt_q.update(list(ev[top]), L.q_x + M.q_w / 2, M.q_pitch, L.q_y + 60, anc["child"], M.q_max, dt)
         self.belt_e.update(list(ev[bottom]), L.q_x + M.e_pitch / 2, M.e_pitch, L.e_y + 36, anc["node"], M.e_max, dt)
@@ -2025,10 +2448,13 @@ class SearchScreen:
         self.draw_stage(s, ev, p)
         self.draw_side(s, ev, p)
         self.draw_code(s, ev)
+        tree = self.tree_on()
         if self.kind == "andor" and ss.show_plan:
             self.draw_plan(s)
-        else:
+        elif not tree:
             self.draw_table(s, ev, p)
+        if tree:
+            self.draw_tree(s, ev)
         if self.kind == "andor":
             self.draw_or_stack(s, ev)
             self.draw_outcomes(s, ev)
@@ -2433,6 +2859,8 @@ class SearchScreen:
             b.active = ((b.key == "play" and player.playing) or b.key == f"p{ss.preset}"
                         or (b.key == "replay" and (ss.replay is not None or ss.show_plan)))
             b.draw(s, self.mouse)
+        for b in self.tree_buttons():
+            b.draw(s, self.mouse)
         text(s, f"x{player.speed:g}", font("segoeui", 17, True), ACCENT, (self.speed_x + 6, L.btn_y + 20), "midleft")
         if L.preset_label:
             first = next(b for b in self.buttons if b.key == "p0")
@@ -2475,7 +2903,8 @@ class SearchScreen:
     def handle_key(self, k):
         keys = {pygame.K_SPACE: "play", pygame.K_RIGHT: "next", pygame.K_LEFT: "back", pygame.K_n: "node", pygame.K_r: "reset",
                 pygame.K_UP: "fast", pygame.K_DOWN: "slow", pygame.K_g: "rand", pygame.K_t: "edit", pygame.K_v: "replay",
-                pygame.K_TAB: "next_algo", pygame.K_o: "algo:andor", pygame.K_k: "algo:beam"}
+                pygame.K_TAB: "next_algo", pygame.K_o: "algo:andor", pygame.K_k: "algo:beam", pygame.K_c: "tree",
+                pygame.K_LEFTBRACKET: "tree_dec", pygame.K_RIGHTBRACKET: "tree_inc"}
         if k in keys:
             self.press(keys[k])
         elif k == pygame.K_F11:
@@ -2493,10 +2922,12 @@ class SearchScreen:
             if r.collidepoint(m):
                 self.press("algo:" + key)
                 return
-        for b in self.buttons:
+        for b in self.tree_buttons() + self.buttons:
             if b.rect.collidepoint(m):
                 self.press(b.key)
                 return
+        if self.tree_press(m):
+            return
         if L.bar_y - 6 <= m[1] <= L.bar_y + 12 and 12 <= m[0] <= L.W - 12:
             self.session.stop_replay()
             self.session.player.seek(int((m[0] - 12) / (L.W - 24) * len(self.session.player.events)))
@@ -2517,6 +2948,12 @@ class SearchScreen:
                     self.handle_key(e.key)
                 elif e.type == pygame.MOUSEBUTTONDOWN and e.button == 1:
                     self.handle_click(self.to_canvas(e.pos))
+                elif e.type == pygame.MOUSEBUTTONUP and e.button == 1:
+                    self.tree_drag = None
+                elif e.type == pygame.MOUSEMOTION and self.tree_drag is not None:
+                    self.tree_move(self.to_canvas(e.pos))
+                elif e.type == pygame.MOUSEWHEEL and e.y:
+                    self.tree_wheel(self.mouse, e.y > 0)
             self.apply_scale()
             self.update(dt)
             self.draw()
@@ -2979,7 +3416,7 @@ ACTION_LABEL = {"Suck": "↓ Suck (hút bụi)", "Left": "← Left", "Right": "R
 
 class VacuumScreen(SearchScreen):
     CAPTION = "Robot hút bụi nhiều phòng - AND-OR Search / Local Beam Search"
-    TABLE_TITLES = {"andor": "cây AND-OR theo độ sâu  (mỗi thẻ = [vị trí robot, các phòng], góc thẻ = hành động dẫn tới)",
+    TABLE_TITLES = {"andor": "bảng nút theo độ sâu  (mỗi thẻ = [vị trí robot, các phòng], góc thẻ = hành động dẫn tới)",
                     "beam": "từng vòng: k trạng thái, rồi successors  (mỗi thẻ = [vị trí robot, các phòng], góc thẻ = VALUE)"}
     VERDICT_STYLE = VERDICT_COMPACT
     LAYOUT = Layout(W=1400, H=940, code=pygame.Rect(12, 92, 500, 580), tab=pygame.Rect(524, 444, 864, 228),

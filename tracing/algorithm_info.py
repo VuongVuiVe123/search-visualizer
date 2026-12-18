@@ -83,7 +83,7 @@ BELIEF_ALGORITHM_INFO = {
                   color=(90, 230, 190), limit=150, frontier="recursion", optimal=False, cost=False, mode="andor",
                   gates=("GOAL_TEST(problem, state) ?", "state in path ?"), gate_col=((GOLD, MUTED), (RED, GREEN)),
                   replay="Xem kế hoạch", node_label="Lời gọi kế", hotkey="o",
-                  table="cây AND-OR theo độ sâu  (góc = hành động dẫn tới)"),
+                  table="bảng nút theo độ sâu  (góc = hành động dẫn tới)"),
     "beam": dict(name="Beam", full="Local Beam Search", l1="Chùm k", l2="giữ k trạng thái tốt nhất",
                  color=(230, 232, 245), limit=None, frontier="local", optimal=False, cost=False, mode="beam",
                  gates=("is_goal(problem, state) ?", "VALUE state > VALUE top ?"), gate_col=((GOLD, MUTED), (GREEN, MUTED)),

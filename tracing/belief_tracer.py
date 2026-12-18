@@ -76,6 +76,56 @@ def plan_states(plan, state):
     return states
 
 
+TREE_CAP = 1200
+
+
+def andor_tree(problem, cap=TREE_CAP):
+    """Cây AND-OR đầy đủ, như vẽ trên bảng (kiểu hình 4.10 của AIMA): nút OR mở MỌI hành động, nút AND mở MỌI kết quả.
+    Lá: "goal" (GOAL_TEST đúng) hoặc "loop" (trạng thái đã có trên đường từ gốc tới nó, đúng phép thử state in path).
+    Khác thuật toán: một kết quả loop không làm dừng nút AND, các kết quả khác vẫn được vẽ tiếp.
+    Mở rộng lần lượt từng mức tới khi hết nút mở được, hoặc mức kế tiếp làm cây quá cap nút.
+
+    Trả về (nodes, max_depth, complete); mỗi nút [state, parent, depth, action, k, kind] với kind:
+    "goal" / "loop" / "or" (đã mở) / "open" (chưa mở vì quá cap)."""
+    root = problem.initial_state
+    nodes = [[root, None, 0, None, 0, "goal" if is_goal(problem, root) else "open"]]
+    paths, level, depth = [()], [0] if nodes[0][5] == "open" else [], 0
+    while level:
+        new = []
+        for i in level:
+            st = nodes[i][0]
+            for action in problem.actions(st):
+                for k, nxt in enumerate(problem.results(st, action)):
+                    new.append((nxt, i, action, k))
+        if not new or len(nodes) + len(new) > cap:
+            return nodes, depth, not new
+        depth += 1
+        nxt_level = []
+        for st, i, action, k in new:
+            path = paths[i] + (nodes[i][0],)
+            kind = "goal" if is_goal(problem, st) else "loop" if st in path else "open"
+            nodes[i][5] = "or"
+            nodes.append([st, i, depth, action, k, kind])
+            paths.append(path)
+            if kind == "open":
+                nxt_level.append(len(nodes) - 1)
+        level = nxt_level
+    return nodes, depth, True
+
+
+def tree_index(tree_nodes, rec_nodes):
+    """Nút của cây đầy đủ ứng với từng nút mà thuật toán đã ghi lại (cùng hành động, cùng thứ tự kết quả k), hoặc None."""
+    key = {(n[1], n[3], n[4]): i for i, n in enumerate(tree_nodes) if n[1] is not None}
+    out = []
+    for n in rec_nodes:
+        if n["parent"] is None:
+            out.append(0)
+        else:
+            p = out[n["parent"]]
+            out.append(None if p is None else key.get((p, n["action"], n["k"])))
+    return out
+
+
 class AndOrRecording(Recorder):
     """Ghi lại một lần chạy AND_OR_SEARCH(problem).
 

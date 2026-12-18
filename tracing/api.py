@@ -10,7 +10,7 @@ from problems import PROBLEMS
 from tracing import belief_tracer, dls_tracer, ids_tracer, local_tracer, rbfs_tracer
 from tracing.algorithm_info import (ALGORITHM_INFO, BELIEF_ALGORITHM_INFO, DEEPENING_ALGORITHM_INFO,
                                     LIMITED_ALGORITHM_INFO, LOCAL_ALGORITHM_INFO)
-from tracing.belief_tracer import AndOrRecording, BeamRecording
+from tracing.belief_tracer import AndOrRecording, BeamRecording, andor_tree, tree_index
 from tracing.dls_tracer import DLSRecording
 from tracing.ids_tracer import IDSRecording
 from tracing.local_tracer import HillRecording, SARecording
@@ -225,6 +225,8 @@ def _record_belief(pid, algo, init, goal, param):
         out.update(planLines=rec.lines, result="failure" if r == "failure" else ("empty" if len(r) == 0 else "plan"),
                    replay=rec.replay_states, model=getattr(pmod, "MODEL_TEXT", {}).get(param or "erratic")
                    if pid == "vacuum" else "ô trống có thể trượt hụt (đứng yên)")
+        tnodes, tdepth, complete = andor_tree(problem)
+        out["tree"] = {"nodes": tnodes, "maxD": tdepth, "complete": complete, "eid": tree_index(tnodes, rec.nodes)}
     else:
         param = 1 if param is None else param
         rec = BeamRecording(pid, problem, param)

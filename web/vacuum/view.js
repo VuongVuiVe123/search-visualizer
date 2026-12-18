@@ -327,7 +327,7 @@ const View = {
   },
 
   startReplay(E) {
-    if (E.mode === "andor") { E.showPlan = !E.showPlan; return; }        // AND-OR: bảng đổi thành kế hoạch có điều kiện
+    if (E.mode === "andor") { E.showPlan = !E.showPlan; if (E.showPlan) E.showTree = false; return; }   // AND-OR: bảng đổi thành kế hoạch có điều kiện
     if (this.replay) { this.replay = null; return; }
     if (!E.rec.solution.length) {
       E.toast = [E.mode === "beam" ? "Beam chưa tới đích nên không có đường đi để chạy." : E.mode ? "Chưa đi bước nào, không có gì để chạy." : "Chưa có lời giải để chạy.", 3];

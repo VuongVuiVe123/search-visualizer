@@ -25,7 +25,7 @@
     s.onload = () => load(files.slice(1));
     s.onerror = () => { document.getElementById("status").textContent = "Không tải được " + files[0]; };
     document.body.appendChild(s);
-  })(["../shared/engine.js", "../shared/local.js", "../shared/belief.js", "view.js"]);
+  })(["../shared/engine.js", "../shared/local.js", "../shared/belief.js", "../shared/andtree.js", "view.js"]);
 </script>
 </body>
 </html>
