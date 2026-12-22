@@ -2,6 +2,7 @@
   "core/__init__.py",
   "core/node.py",
   "core/problem.py",
+  "core/belief.py",
   "core/data_structures.py",
   "core/priority_queue.py",
   "core/best_first.py",

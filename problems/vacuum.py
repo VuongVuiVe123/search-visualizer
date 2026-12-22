@@ -7,6 +7,7 @@ Trạng thái: phần tử đầu là phòng robot đang đứng, sau đó là t
 """
 import random
 
+from core import belief
 from core.problem import Problem
 
 # =====================================================================
@@ -186,6 +187,61 @@ MODEL_TEXT = {"slip": "hành động có thể không có tác dụng", "erratic
 
 def random_state_vacuum(n=2):
     return (random.choice([ten_phong(k) for k in range(1, n + 1)]),) + tuple(random.choice(["D", "C"]) for _ in range(n))
+
+
+# =====================================================================
+# 4f. MÔI TRƯỜNG KHÔNG CẢM BIẾN / QUAN SÁT MỘT PHẦN (BFS, DFS trên belief, xem core/belief.py)
+#     không cảm biến: belief ban đầu gồm MỌI trạng thái có n phòng (n x 2^n trạng thái)
+#     quan sát một phần: chỉ giữ các trạng thái khớp với điều cảm biến thấy (PERCEPTS)
+# =====================================================================
+
+def all_states(n):
+    states = []
+    for k in range(1, n + 1):
+        for mask in range(2 ** n):
+            states.append((ten_phong(k),) + tuple("D" if mask >> (n - 1 - i) & 1 else "C" for i in range(n)))
+    return states
+
+
+PERCEPTS = {
+    "dirty": ("thấy phòng đang đứng BẨN", lambda s: s[chi_so_phong(s[0])] == "D"),
+    "clean": ("thấy phòng đang đứng SẠCH", lambda s: s[chi_so_phong(s[0])] == "C"),
+    "at_a": ("biết robot ở phòng A, không thấy bụi", lambda s: s[0] == "A"),
+}
+
+
+def percept_belief(n, percept):
+    return tuple(s for s in all_states(n) if PERCEPTS[percept][1](s))
+
+
+# Bài mẫu: (nhãn, belief ban đầu, đích, ghi chú). Bài đầu của mỗi môi trường lấy đúng từ notebook.
+BELIEF_PRESETS = {
+    "sensorless": [
+        ("2 phòng", tuple(all_states(2)), GOAL_STATE, "không biết robot ở đâu, phòng nào bẩn: 8 trạng thái"),
+        ("3 phòng", tuple(all_states(3)), ("C", "C", "C", "C"), "không biết gì: 3 × 2³ = 24 trạng thái"),
+    ],
+    "partial": [
+        ("thấy bẩn", percept_belief(2, "dirty"), GOAL_STATE, PERCEPTS["dirty"][0] + ": 4 trạng thái khớp"),
+        ("thấy sạch", percept_belief(2, "clean"), GOAL_STATE, PERCEPTS["clean"][0] + ": 4 trạng thái khớp"),
+        ("3 phòng", percept_belief(3, "dirty"), ("C", "C", "C", "C"), PERCEPTS["dirty"][0] + ": 12 trạng thái khớp"),
+    ],
+}
+
+
+def make_belief_problem(initial_belief, goal_state=GOAL_STATE):
+    return belief.make_belief_problem([tuple(s) for s in initial_belief], tuple(goal_state), actions_vacuum(None),
+                                      result_vacuum, lambda action: "làm «" + action + "» trên từng trạng thái của belief")
+
+
+def random_belief_initial(env, goal_state=None):
+    """(belief ban đầu, đích, ghi chú) ngẫu nhiên với 2 hoặc 3 phòng."""
+    n = len(goal_state) - 1 if goal_state is not None else random.randint(2, 3)
+    goal = tuple(goal_state) if goal_state is not None else (ten_phong(random.randint(1, n)),) + ("C",) * n
+    if env == "sensorless":
+        return tuple(all_states(n)), goal, f"không biết gì: {n} × 2^{n} = {n * 2 ** n} trạng thái"
+    key = random.choice(list(PERCEPTS))
+    init = percept_belief(n, key)
+    return init, goal, f"{PERCEPTS[key][0]}: {len(init)} trạng thái khớp"
 
 
 # =====================================================================

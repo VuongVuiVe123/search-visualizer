@@ -10,6 +10,7 @@ khi lưu hình đã vẽ.
 """
 import random
 
+from core import belief
 from core.problem import Problem
 
 # =====================================================================
@@ -210,6 +211,87 @@ def random_state_8puzzle(goal=GOAL_STATE):
         action = random.choice(actions_8puzzle(state))
         state = result_8puzzle(state, action)
     return state
+
+
+# =====================================================================
+# 4f. MÔI TRƯỜNG KHÔNG CẢM BIẾN / QUAN SÁT MỘT PHẦN (BFS, DFS trên belief, xem core/belief.py)
+#     như notebook: luôn thử cả 4 hướng; hướng nào đụng mép thì ô trống đứng yên
+# =====================================================================
+
+BELIEF_ACTIONS = ["Lên", "Xuống", "Trái", "Phải"]
+
+
+def result_8puzzle_belief(state, action):
+    i, j = find_blank(state)
+    new_i, new_j = i, j
+    if action == "Lên" and i > 0:
+        new_i = i - 1
+    elif action == "Xuống" and i < 2:
+        new_i = i + 1
+    elif action == "Trái" and j > 0:
+        new_j = j - 1
+    elif action == "Phải" and j < 2:
+        new_j = j + 1
+
+    board = []
+    for row in state:
+        board.append(list(row))
+
+    temp = board[i][j]
+    board[i][j] = board[new_i][new_j]
+    board[new_i][new_j] = temp
+    return tuple(tuple(row) for row in board)
+
+
+# Bài mẫu: (nhãn, belief ban đầu, đích, ghi chú). Bài đầu của mỗi môi trường lấy đúng từ notebook.
+# 8-puzzle có 181440 trạng thái nên "không cảm biến" chỉ dùng một nhóm bàn cờ cho trước, như notebook.
+BELIEF_PRESETS = {
+    "sensorless": [
+        ("4 bàn", (((1, 0, 3), (4, 2, 6), (7, 5, 8)), ((1, 2, 0), (4, 5, 3), (7, 8, 6)),
+                   ((1, 2, 3), (4, 0, 6), (7, 5, 8)), ((1, 2, 3), (4, 5, 0), (7, 8, 6))), GOAL_STATE,
+         "không biết đang ở bàn nào trong 4 bàn"),
+        ("5 bàn", (((1, 0, 3), (4, 2, 6), (7, 5, 8)), ((1, 2, 0), (4, 5, 3), (7, 8, 6)),
+                   ((1, 2, 3), (4, 0, 6), (7, 5, 8)), ((1, 2, 3), (4, 5, 0), (7, 8, 6)),
+                   ((1, 2, 3), (4, 5, 6), (7, 0, 8))), GOAL_STATE, "không biết đang ở bàn nào trong 5 bàn"),
+    ],
+    "partial": [
+        ("3 bàn", (((1, 0, 3), (4, 2, 6), (7, 5, 8)), ((1, 2, 3), (4, 0, 6), (7, 5, 8)),
+                   ((1, 2, 3), (4, 5, 0), (7, 8, 6))), GOAL_STATE, "thấy được ô 1, 3, 4, 7 → còn 3 bàn khớp"),
+        ("2 bàn", (((1, 2, 0), (4, 5, 3), (7, 8, 6)), ((1, 2, 3), (4, 5, 0), (7, 8, 6))), GOAL_STATE,
+         "thấy được ô 1, 2, 4, 5, 6, 7, 8 → còn 2 bàn khớp"),
+    ],
+}
+
+
+def make_belief_problem(initial_belief, goal_state=GOAL_STATE):
+    initial_belief = [tuple(tuple(row) for row in s) for s in initial_belief]
+    goal_state = tuple(tuple(row) for row in goal_state)
+    return belief.make_belief_problem(initial_belief, goal_state, BELIEF_ACTIONS, result_8puzzle_belief,
+                                      lambda action: "làm «" + action + "» trên từng bàn của belief (apply_action)")
+
+
+def belief_note(env, states):
+    """Ghi chú của một belief: số bàn, và với quan sát một phần là các ô nằm cùng chỗ ở mọi bàn (cảm biến thấy được)."""
+    if env == "sensorless":
+        return f"không biết đang ở bàn nào trong {len(states)} bàn"
+    seen = sorted(states[0][i][j] for i in range(3) for j in range(3)
+                  if states[0][i][j] != 0 and all(s[i][j] == states[0][i][j] for s in states))
+    return "thấy được ô " + ", ".join(str(v) for v in seen) + f" → còn {len(states)} bàn khớp"
+
+
+def random_belief_initial(env, goal_state=None):
+    """(belief, đích, ghi chú) ngẫu nhiên: vài bàn cờ cách đích ít bước
+    (không cảm biến: 4-5 bàn, quan sát một phần: 2-3 bàn)."""
+    goal_state = tuple(tuple(row) for row in goal_state) if goal_state is not None else GOAL_STATE
+    k = random.randint(4, 5) if env == "sensorless" else random.randint(2, 3)
+    states = []
+    while len(states) < k:
+        s = goal_state
+        for _ in range(random.randint(1, 3)):
+            s = result_8puzzle(s, random.choice(actions_8puzzle(s)))
+        if s != goal_state and s not in states:
+            states.append(s)
+    return tuple(states), goal_state, belief_note(env, states)
 
 
 # =====================================================================

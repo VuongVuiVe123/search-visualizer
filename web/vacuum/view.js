@@ -264,10 +264,17 @@ class BigCard {
   }
 }
 
+/* Một belief (BFS / DFS trong môi trường không cảm biến / quan sát một phần) là danh sách các trạng thái. */
+const isBelief = state => Array.isArray(state[0]);
+const beliefAspect = belief => 0.9 * (belief[0].length - 1) + 0.2;
+const ACT_TEXT = { Suck: "↓ Suck (hút bụi)", Left: "← Left", Right: "Right →" };
+
+/* Thẻ nhỏ một trạng thái; thẻ thấp (dưới 30px, trong lưới belief) thì bỏ dòng chữ, các phòng chiếm cả chiều cao. */
 function drawMiniState(g, pw, ph, state) {
   const rad = (x, y, w, h, r) => { g.beginPath(); g.roundRect ? g.roundRect(x, y, w, h, r) : g.rect(x, y, w, h); };
-  g.fillStyle = "rgb(26,33,52)"; rad(0, 0, pw, ph, Math.max(4, ph / 6)); g.fill();
-  const n = state.length - 1, pad = Math.max(3, pw / 20), gap = Math.max(1, pw / 60), sw = (pw - 2 * pad - (n - 1) * gap) / n, sh = ph * 0.46, top = ph * 0.12;
+  g.fillStyle = "rgb(26,33,52)"; rad(0, 0, pw, ph, Math.max(2, Math.min(pw, ph) / 6)); g.fill();
+  const label = ph >= 30, n = state.length - 1, pad = Math.max(label ? 3 : 1.5, pw / 20), gap = Math.max(1, pw / 60);
+  const sw = (pw - 2 * pad - (n - 1) * gap) / n, sh = label ? ph * 0.46 : ph - 2 * pad, top = label ? ph * 0.12 : pad;
   for (let i = 0; i < n; i++) {
     const x = pad + i * (sw + gap), dirty = state[1 + i] === "D";
     g.fillStyle = css(dirty ? DIRTY : CLEAN); rad(x, top, sw, sh, Math.max(2, ph / 12)); g.fill();
@@ -277,6 +284,7 @@ function drawMiniState(g, pw, ph, state) {
   const cx = pad + roomIndex(state) * (sw + gap) + sw / 2, cy = top + sh / 2, r = Math.min(sw, sh) * 0.38;
   g.beginPath(); g.arc(cx, cy, r, 0, 7); g.fillStyle = "rgb(18,18,22)"; g.fill(); g.strokeStyle = "rgb(96,96,108)"; g.lineWidth = Math.max(1, ph / 24); g.stroke();
   g.beginPath(); g.arc(cx, cy, Math.max(1, r * 0.32), 0, 7); g.fillStyle = css(COL.orange); g.fill();
+  if (!label) return;
   g.fillStyle = "rgb(190,200,222)"; g.textAlign = "center"; g.textBaseline = "bottom"; g.font = `bold ${Math.max(8, ph * 0.25)}px ${MONO}`;
   g.fillText(state[0] + " " + state.slice(1).join(""), pw / 2, ph - Math.max(1, ph / 14));
 }
@@ -300,7 +308,10 @@ const View = {
   randomPuzzle(E) { return PY.random("vacuum", E.algo); },
   subtitle() { return `Robot hút bụi · ${this.n} phòng`; },
   anchors() { const a = this.childCard.rect, b = this.nodeCard.rect; return { child: [a.x + a.w / 2, a.y + a.h / 2], node: [b.x + b.w / 2, b.y + b.h / 2] }; },
-  drawCard(state, cx, cy, w, h, sc, al) { return drawCached("vc:" + sk(state), w, h, (g, pw, ph) => drawMiniState(g, pw, ph, state), cx, cy, sc, al); },
+  drawCard(state, cx, cy, w, h, sc, al) {
+    if (isBelief(state)) return drawCached("vcb:" + sk(state), w, h, (g, pw, ph) => drawBeliefGrid(g, pw, ph, state, beliefAspect(state), drawMiniState), cx, cy, sc, al);
+    return drawCached("vc:" + sk(state), w, h, (g, pw, ph) => drawMiniState(g, pw, ph, state), cx, cy, sc, al);
+  },
   drawGoal(xr, E) {
     T("Đích", xr, 30, { s: 14, b: 1, c: COL.green, a: "right", v: "middle" });
     T(`robot ở ${E.goal[0]}, sạch hết`, xr, 50, { s: 13, c: COL.text, a: "right", v: "middle" });
@@ -313,16 +324,16 @@ const View = {
   press(key, E) { if (key === "replay") this.startReplay(E); },
 
   onLoad(E) {
-    const n = E.rec.init.length - 1, L = this.layout;
-    this.n = n; this.replay = null;
+    const belief = isBelief(E.rec.init), s0 = belief ? E.rec.init[0] : E.rec.init, n = s0.length - 1, L = this.layout;
+    this.n = n; this.replay = null; this.belief = belief;
     if (this.scene.n !== n || !this.scene.objs) this.scene.cfg(n);
-    const cw = Math.max(76, 16 * n + 16);
-    L.cell = { w: cw, h: 50, gap: 8 }; L.qcard = { w: cw, h: 50 }; L.qp = cw + 10;
-    L.qmax = Math.max(4, Math.floor((W - 24 - L.qx - 40) / (cw + 10)));
-    L.ecard = { w: cw - 6, h: 46 }; L.estep = cw; L.emax = Math.max(4, Math.floor((W - 24 - L.qx - 40) / cw));
+    const cw = belief ? 170 : Math.max(76, 16 * n + 16), ch = belief ? 60 : 50, qw = belief ? 150 : cw;
+    L.cell = { w: cw, h: ch, gap: 8 }; L.qcard = { w: qw, h: belief ? 56 : 50 }; L.qp = qw + 10;
+    L.qmax = Math.max(4, Math.floor((W - 24 - L.qx - 40) / (qw + 10)));
+    L.ecard = { w: qw - 10, h: belief ? 52 : 46 }; L.estep = qw; L.emax = Math.max(4, Math.floor((W - 24 - L.qx - 40) / qw));
     this.nodeCard.n = this.childCard.n = 0; this.nodeCard.rx = this.childCard.rx = null;
     this.lastChild = null;
-    this.sPos = roomIndex(E.rec.init); this.sDirt = E.rec.init.slice(1).map(v => v === "D" ? 1 : 0); this.sTheta = 0; this.spin = 0;
+    this.sPos = roomIndex(s0); this.sDirt = s0.slice(1).map(v => v === "D" ? 1 : 0); this.sTheta = 0; this.spin = 0;
     this.sucking = false; this.particles = [];
   },
 
@@ -335,7 +346,7 @@ const View = {
     }
     const path = E.replayPath();
     E.playing = false; E.seek(E.events.length - 1);
-    this.replay = { states: path.map(e => E.rec.nodes[e].state), t: 0, step: 1.2, k: 0 };
+    this.replay = { states: path.map(e => E.rec.nodes[e].state), t: 0, step: this.belief ? 1.6 : 1.2, k: 0 };
   },
 
   update(dt, ev, E) {
@@ -345,6 +356,7 @@ const View = {
       rp.k = Math.min(rp.states.length - 1, Math.floor(rp.t / rp.step)); state = rp.states[rp.k];
       if (rp.k >= rp.states.length - 1 && rp.t > (rp.states.length - 1) * rp.step + 1.4) this.replay = null;
     }
+    if (this.belief) return;                     // belief: không có một trạng thái cụ thể để vẽ ngôi nhà
     this.updateScene(state, dt);
     this.nodeCard.update(ev.nodeState, dt, true);
     const ch = ev.child;
@@ -373,7 +385,66 @@ const View = {
     this.particles = this.particles.filter(p => p[3] <= 0.45);
   },
 
-  drawMain(ev, p, E) { this.drawScene(ev, E); this.drawInfo(ev, p, E); },
+  drawMain(ev, p, E) {
+    if (this.belief) { this.drawBeliefScene(ev, p, E); this.drawBeliefInfo(ev, p, E); return; }
+    this.drawScene(ev, E); this.drawInfo(ev, p, E);
+  },
+
+  /* BFS / DFS trên belief: thay ngôi nhà bằng hai lưới lớn, belief của node (trên) và của child (dưới).
+     Khi chạy lời giải: belief ở bước hiện tại (trên) và belief sau hành động kế tiếp (dưới). */
+  drawBeliefScene(ev, p, E) {
+    const r = { x: SCENE.x, y: SCENE.y, w: INFO.x - SCENE.x - 12, h: SCENE.h }, rp = this.replay, gw = r.w - 24, gh = 112;
+    const cnt = st => `${st.length} trạng thái`;
+    panel(r, rp ? "chạy lời giải trên belief" : "belief = tập các trạng thái robot có thể đang ở", COL.gold);
+    let top, bot, topLab, botLab, act, botCol = E.verdictColor(ev.verdict);
+    if (rp) {
+      const k = rp.k, n = rp.states.length - 1;
+      top = rp.states[k]; bot = k < n ? rp.states[k + 1] : null; act = k < n ? E.rec.solution[k] : null;
+      topLab = k === n ? `bước ${k}/${n}: ĐÃ TỚI ĐÍCH` : `bước ${k}/${n}`; botLab = "sau hành động kế"; botCol = COL.gold;
+    } else {
+      top = ev.nodeState; bot = ev.child ? ev.child.state : null; act = ev.act;
+      topLab = `${E.nodeLabel(ev)} · độ sâu ${ev.nodeDepth}`; botLab = E.childLabel(ev);
+    }
+    const y1 = r.y + 52, y2 = y1 + gh + 50;
+    T(topLab, r.x + 14, y1 - 20, { s: 14, b: 1, c: rp ? COL.gold : COL.orange });
+    T(cnt(top), r.x + r.w - 14, y1 - 19, { s: 13, c: COL.muted, a: "right" });
+    const a = this.drawCard(top, r.x + r.w / 2, y1 + gh / 2, gw, gh, 1, 1);
+    strokeRR(a.x - 1, a.y - 1, a.w + 2, a.h + 2, 10, css(rp ? (bot ? COL.gold : COL.green) : COL.orange), 3);
+    if (act) {
+      const cx = r.x + r.w / 2, y = y1 + gh + 8;
+      fillRR(cx - 80, y, 160, 24, 12, css(shade(E.acc, 0.3))); strokeRR(cx - 80, y, 160, 24, 12, css(E.acc), 2);
+      T(ACT_TEXT[act], cx, y + 12, { s: 14, b: 1, c: E.acc, a: "center", v: "middle" });
+    }
+    T(botLab, r.x + 14, y2 - 20, { s: 14, b: 1, c: botCol });
+    if (bot) {
+      T(rp ? cnt(bot) : `apply_action → ${cnt(bot)}`, r.x + r.w - 14, y2 - 19, { s: 13, c: COL.muted, a: "right" });
+      const b = this.drawCard(bot, r.x + r.w / 2, y2 + gh / 2, gw, gh, 1, 1);
+      strokeRR(b.x - 1, b.y - 1, b.w + 2, b.h + 2, 10, css(botCol), 3);
+      if (!rp && E.isRejected(ev.verdict)) { ctx.fillStyle = `rgba(255,98,112,${0.27 * (0.5 + 0.5 * Math.sin(p * 12))})`; ctx.fillRect(b.x, b.y, b.w, b.h); }
+    } else {
+      fillRR(r.x + 12, y2, gw, gh, 10, "rgb(18,24,38)");
+      T(rp ? "belief chỉ còn trạng thái đích: chắc chắn đã xong" : "chưa sinh nút con", r.x + r.w / 2, y2 + gh / 2, { s: 14, c: COL.muted, a: "center", v: "middle" });
+    }
+  },
+
+  drawBeliefInfo(ev, p, E) {
+    const r = INFO, nc = this.nodeCard.rect, cr = this.childCard.rect, vb = ev.verdict, border = E.verdictColor(vb);
+    panel(r, "nút đang xét", COL.orange);
+    T(E.nodeTag(ev)[0], r.x + r.w - 14, r.y + 12, { s: 12, c: COL.muted, a: "right" });
+    for (const [rect, lab, col, st] of [[nc, E.nodeLabel(ev), COL.orange, ev.nodeState], [cr, E.childLabel(ev), border, ev.child ? ev.child.state : null]]) {
+      fillRR(rect.x, rect.y, rect.w, rect.h, 12, "rgb(24,30,48)"); strokeRR(rect.x, rect.y, rect.w, rect.h, 12, css(col), 2);
+      T(lab, rect.x + 10, rect.y + 4, { s: 12, b: 1, c: col });
+      if (st) { T(`${st.length} tt`, rect.x + rect.w - 10, rect.y + 4, { s: 12, c: COL.muted, a: "right" }); this.drawCard(st, rect.x + rect.w / 2, rect.y + 41, rect.w - 16, 40, 1, 1); }
+    }
+    if (ev.act) {
+      const y = nc.y + nc.h + 6, cx = r.x + r.w / 2;
+      fillRR(cx - 80, y, 160, 22, 11, css(shade(E.acc, 0.3))); strokeRR(cx - 80, y, 160, 22, 11, css(E.acc), 2);
+      T(ACT_TEXT[ev.act], cx, y + 11, { s: 14, b: 1, c: E.acc, a: "center", v: "middle" });
+    }
+    if (E.isRejected(vb) && ev.child) { ctx.fillStyle = `rgba(255,98,112,${0.27 * (0.5 + 0.5 * Math.sin(p * 12))})`; ctx.fillRect(cr.x, cr.y, cr.w, cr.h); }
+    E.drawVerdict(r, cr.y + cr.h + 8, ev, { rowH: 22, lampR: 6, fs: 11, bw: 240, bh: 28, bdy: 48 });
+    if (E.envNote) wrapText(E.envNote, 12, r.w - 24).slice(0, 2).forEach((l, k) => T(l, r.x + 12, r.y + r.h - 36 + k * 15, { s: 12, c: COL.cyan }));
+  },
 
   drawScene(ev, E) {
     const sc = this.scene, zk = ISO.ZK;

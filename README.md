@@ -2,6 +2,8 @@
 
 Trực quan hóa thuật toán tìm kiếm (BFS, DFS, UCS, DLS, IDS, Greedy, A*, Hill Climbing, Simulated Annealing, RBFS,
 AND-OR Search, Local Beam Search) trên hai bài toán: **8-puzzle** và **robot hút bụi nhiều phòng**.
+BFS và DFS còn chạy được trong môi trường **không cảm biến** (sensorless) và **quan sát một phần** (partially observable):
+mỗi nút là một belief (tập trạng thái có thể đang xảy ra).
 Mỗi dòng code đang chạy sáng lên và hiện đúng thứ nó làm trên hình (frontier, explored, bảng node).
 
 Thuật toán viết gọn trong `core/` (`Node`, `child_node`, `solution`, `Stack`/`push`/`pop`, `Problem`, `DFS(problem)`);
@@ -17,6 +19,7 @@ core/                    ① THUẬT TOÁN (không có giao diện)
   priority_queue.py      PriorityQueue / push / pop theo chi phí g (UCS)
   best_first.py          PriorityQueue / push / pop theo node.priority, h_value, find_in_frontier (Greedy, A*)
   local_search.py        value_of, expand (các trạng thái kề) cho Hill Climbing và Simulated Annealing
+  belief.py              apply_action, make_belief_problem: BFS / DFS trên belief (không cảm biến, quan sát một phần)
   algorithms/
     dfs.py               def DFS(problem)
     bfs.py               def BFS(problem)
@@ -35,6 +38,7 @@ core/                    ① THUẬT TOÁN (không có giao diện)
 
 problems/                ② BÀI TOÁN
   puzzle8.py             trạng thái đầu / đích / bài mẫu (DLS_PRESETS kèm giới hạn), find_blank, actions_8puzzle, result_8puzzle, step_cost_8puzzle
+                         BELIEF_PRESETS, make_belief_problem, random_belief_initial (belief cho từng môi trường)
   vacuum.py              trạng thái đầu / đích / bài mẫu, actions_vacuum, result_vacuum, chi_so_phong, step_cost_vacuum
   __init__.py            PROBLEMS = danh sách bài toán
 
@@ -71,6 +75,8 @@ desktop/                 ④ GIAO DIỆN PYGAME (chạy local, dùng để nộp
   vacuum_hill_sa_rbfs.py       Hill Climbing + Simulated Annealing + RBFS cho robot hút bụi
   8puzzle_andor_beam.py        AND-OR Search + Local Beam Search cho 8-puzzle trong MỘT TỆP tự chứa
   vacuum_andor_beam.py         AND-OR Search + Local Beam Search cho robot hút bụi
+  8puzzle_belief_bfs_dfs.py    BFS + DFS trên belief cho 8-puzzle (không cảm biến / quan sát một phần) trong MỘT TỆP tự chứa
+  vacuum_belief_bfs_dfs.py     BFS + DFS trên belief cho robot hút bụi
   8puzzle_pygame.py      bản BFS / DFS / UCS dùng chung core/ problems/ tracing/ (một tệp, vừa vẽ vừa điều khiển)
   vacuum_pygame.py       như trên, cho robot hút bụi
 
@@ -130,6 +136,9 @@ Quy tắc: tầng sau chỉ được dùng tầng trước. `core/` không biế
 | Môi trường không tất định (AND-OR) và trạng thái ngẫu nhiên (Beam) | `problems/puzzle8.py`, `problems/vacuum.py` | `results_8puzzle`, `results_vacuum`, `results_vacuum_2`, `random_state_...` |
 | Bài mẫu AND-OR (kèm kiểu môi trường) / Beam (kèm seed) | `problems/puzzle8.py` (robot: `problems/vacuum.py`) | `PRESETS["andor"]`, `PRESETS["beam"]` (robot: `ALGO_PRESETS`) |
 | Bản desktop AND-OR / Beam: thuật toán, bài mẫu, ghi từng dòng | `desktop/8puzzle_andor_beam.py` (robot: `vacuum_andor_beam.py`) | `AND_OR_SEARCH`, `AndOrRecorder`, `BeamRecorder`, `PRESETS` |
+| BFS / DFS trên belief: apply_action, is_goal (mọi trạng thái = đích) | `core/belief.py` | `apply_action`, `make_belief_problem` |
+| Belief ban đầu của từng môi trường | `problems/puzzle8.py` (robot: `problems/vacuum.py`) | `BELIEF_PRESETS["sensorless"]`, `BELIEF_PRESETS["partial"]` |
+| Bản desktop belief: BFS / DFS, bài mẫu, ghi từng dòng | `desktop/8puzzle_belief_bfs_dfs.py` (robot: `vacuum_belief_bfs_dfs.py`) | `BFS`, `DFS`, `apply_action`, `BeliefRecorder`, `PRESETS` |
 
 ## Chạy thử
 
@@ -162,6 +171,12 @@ phần cây (nút bị cắt ghi số nút ẩn); kéo chuột để di chuyển
 
 Phím tắt trong app: B / D / U chọn BFS / DFS / UCS.
 
+Môi trường của BFS / DFS: ô "Quan sát đầy đủ / Không cảm biến / Quan sát một phần" dưới tên thuật toán trên web (phím M đổi vòng).
+Không cảm biến: belief ban đầu gồm mọi trạng thái có thể (8-puzzle: một nhóm bàn cho trước, như notebook).
+Quan sát một phần: chỉ giữ các trạng thái khớp với điều cảm biến thấy. Mỗi hành động được làm trên từng trạng thái
+của belief (`apply_action`), đích là khi mọi trạng thái trong belief đều là đích; lời giải là một kế hoạch chắc chắn
+tới đích dù ban đầu ở trạng thái nào.
+
 Bản web: chạy máy chủ ở thư mục gốc (không mở trực tiếp tệp), rồi mở <http://localhost:8000>:
 
 ```
@@ -177,6 +192,8 @@ python desktop/8puzzle_ucs.py --console   # chỉ phần LOGIC, in lời giải 
 python desktop/8puzzle_dls.py        # 8-puzzle, chỉ DLS, một tệp tự chứa ([ / ] hoặc nút − + đổi giới hạn độ sâu)
 python desktop/vacuum_dls.py         # robot hút bụi, chỉ DLS, một tệp tự chứa
 python desktop/8puzzle_dls.py --console   # in kết quả DLS như notebook: giới hạn nhỏ (cutoff) rồi giới hạn đủ
+python desktop/8puzzle_belief_bfs_dfs.py  # BFS / DFS trên belief (M đổi môi trường, B / D đổi thuật toán)
+python desktop/vacuum_belief_bfs_dfs.py --console  # in kế hoạch của cả hai môi trường như notebook
 python desktop/8puzzle_pygame.py     # bản BFS / DFS / UCS dùng chung core/ problems/ tracing/
 python desktop/vacuum_pygame.py
 ```

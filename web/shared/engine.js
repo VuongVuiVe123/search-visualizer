@@ -29,6 +29,10 @@ const sk = s => s.join(",");
 /* Thuật toán có thêm một tham số đi kèm bài: seed của random (SA, Beam) hoặc kiểu môi trường (AND-OR). */
 const PARAM_MODES = new Set(["sa", "beam", "andor"]);
 const paramDefault = mode => (mode === "andor" ? null : 1);
+/* Môi trường của BFS / DFS: quan sát đầy đủ (bài toán thường), không cảm biến, quan sát một phần.
+   Hai môi trường sau tìm trên không gian belief (core/belief.py): mỗi nút là một belief = danh sách trạng thái. */
+const ENV_ALGOS = new Set(["bfs", "dfs"]);
+const ENVS = [["full", "Quan sát đầy đủ"], ["sensorless", "Không cảm biến"], ["partial", "Quan sát một phần"]];
 
 let cv, ctx, scale = 1, offX = 0, offY = 0, dpr = 1;
 const mouse = { x: -1, y: -1 };
@@ -89,6 +93,24 @@ function drawCached(key, w, h, fn, cx, cy, sc = 1, al = 1) {
   return { x: cx - dw / 2, y: cy - dh / 2, w: dw, h: dh };
 }
 
+/* Một belief (danh sách trạng thái) vẽ thành lưới các thẻ nhỏ, chọn số cột sao cho mỗi thẻ to nhất.
+   aspect: tỉ lệ rộng / cao của một thẻ; drawOne(g, w, h, state) vẽ một trạng thái vào ô (0, 0, w, h). */
+function drawBeliefGrid(g, pw, ph, states, aspect, drawOne) {
+  const n = Math.max(1, states.length), m = Math.min(pw, ph), pad = Math.max(2, m * 0.05), gap = Math.max(1.5, m * 0.035);
+  let best = null;
+  for (let c = 1; c <= n; c++) {
+    const r = Math.ceil(n / c), cw = (pw - 2 * pad - (c - 1) * gap) / c, ch = (ph - 2 * pad - (r - 1) * gap) / r;
+    const w = Math.min(cw, ch * aspect);
+    if (w > 0 && (!best || w > best.w + 0.01)) best = { c, r, w, h: w / aspect };
+  }
+  g.beginPath(); g.roundRect ? g.roundRect(0, 0, pw, ph, Math.max(4, m / 8)) : g.rect(0, 0, pw, ph);
+  g.fillStyle = "rgb(16,22,36)"; g.fill(); g.strokeStyle = "rgb(60,74,104)"; g.lineWidth = Math.max(1, m / 60); g.stroke();
+  const { c, r, w, h } = best, x0 = (pw - (c * w + (c - 1) * gap)) / 2, y0 = (ph - (r * h + (r - 1) * gap)) / 2;
+  states.forEach((st, i) => {
+    g.save(); g.translate(x0 + (i % c) * (w + gap), y0 + Math.floor(i / c) * (h + gap)); drawOne(g, w, h, st); g.restore();
+  });
+}
+
 /* ---------------- Cầu nối Python ----------------
    base: đường dẫn tới thư mục gốc của dự án (nơi có core/, problems/, tracing/).
    Danh sách tệp Python cần nạp nằm ở web/manifest.json. */
@@ -117,7 +139,7 @@ async function loadPython(base, setStatus) {
   PY.limit = (pid, algo, init, goal, limit) => JSON.parse(api.limit_json(JSON.stringify([pid, algo, init, goal, limit])));
   PY.fit = (pid, algo, init, goal) => JSON.parse(api.fit_json(JSON.stringify([pid, algo, init, goal])));
   PY.solvable = (pid, init, goal) => JSON.parse(api.solvable_json(JSON.stringify([pid, init, goal])));
-  PY.random = (pid, algo, goal = null) => JSON.parse(api.random_json(JSON.stringify([pid, algo, goal])));
+  PY.random = (pid, algo, goal = null, env = null) => JSON.parse(api.random_json(JSON.stringify(env ? [pid, algo, goal, env] : [pid, algo, goal])));
 }
 
 /* Một lần chạy đã ghi lại. Với DLS có thêm: limit, result ("found" / "cutoff" / "failure"),
@@ -131,6 +153,7 @@ class Rec {
     this.events = d.events; this.solution = d.solution; this.nodes = d.nodes;
     this.cutoffs = d.cutoffs || []; this.limit = d.limit; this.result = d.result;
     this.seed = d.seed; this.series = d.series || []; this.vmin = d.vmin; this.vmax = d.vmax;
+    this.env = d.env || null;               // BFS / DFS trên belief: "sensorless" / "partial" (nút là belief)
     this.atree = d.tree || null;            // AND-OR: cây đầy đủ như vẽ trên bảng (xem andor_tree trong tracing/belief_tracer.py)
     this.planLines = d.planLines || null; this.model = d.model || null; this.k = d.k; this.found = !!d.found;
     for (const n of this.nodes) n.key = sk(n.state);
@@ -159,7 +182,7 @@ function tokenize(ln) {
 }
 
 const E = {
-  view: null, algos: {}, keys: [], algo: "bfs", preset: 0, speedI: 2, acc: [86, 214, 230], swX: 0, limit: 0,
+  view: null, algos: {}, keys: [], algo: "bfs", env: "full", envNote: null, envRects: [], preset: 0, speedI: 2, acc: [86, 214, 230], swX: 0, limit: 0,
   toast: ["", 0], capText: "", capAge: 0, barY: 0, buttons: [], swRects: {},
 
   async start(view) {
@@ -201,7 +224,12 @@ const E = {
     this.keys.forEach((k, i) => { this.swRects[k] = { x: x0 + (i % per) * (cw + gap), y: 16 + Math.floor(i / per) * (h + 2), w: cw, h }; });
   },
 
-  get presets() { return (this.view.problem.limitedPresets || {})[this.algo] || this.view.presets(this.algo); },
+  get presets() {
+    if (this.envOn) return this.view.problem.beliefPresets[this.env];
+    return (this.view.problem.limitedPresets || {})[this.algo] || this.view.presets(this.algo);
+  },
+  /* BFS / DFS đang chạy trên không gian belief (môi trường không cảm biến / quan sát một phần). */
+  get envOn() { return this.env !== "full" && ENV_ALGOS.has(this.algo); },
   get isStack() { return this.algos[this.algo].frontier === "stack"; },
   /* DLS và IDS đệ quy: "frontier" của sự kiện là ngăn xếp lời gọi, không có explored.
      DLS có giới hạn độ sâu this.limit (chỉnh bằng − / +); IDS tự tăng giới hạn depth = 0, 1, 2, ... (ev.it). */
@@ -275,17 +303,19 @@ const E = {
   get ev() { return this.events[this.evI]; },
   speed() { return SPEEDS[this.speedI]; },
   seek(i) { this.evI = Math.max(0, Math.min(this.events.length - 1, i)); this.evT = 0; this.one = false; },
-  quick(init, goal, algo, seed) { return PY.quick(this.view.id, algo || this.algo, init, goal, seed !== undefined ? seed : this.mode === "andor" ? this.seed : this.seed ?? 1); },
+  quick(init, goal, algo, seed) { return PY.quick(this.view.id, algo || this.algo, init, goal, seed !== undefined ? seed : this.envOn ? this.env : this.mode === "andor" ? this.seed : this.seed ?? 1); },
 
   /* limit: giới hạn độ sâu (chỉ DLS); bỏ trống thì Python tự chọn (xem tracing/stats.fit_limit).
-     Với SA và Beam, limit là seed của random; với AND-OR là kiểu môi trường (bỏ trống thì giữ cái đang dùng). */
-  load(init, goal, limit = null) {
+     Với SA và Beam, limit là seed của random; với AND-OR là kiểu môi trường (bỏ trống thì giữ cái đang dùng).
+     BFS / DFS trên belief: init là belief (danh sách trạng thái), note là ghi chú của bài (cảm biến thấy gì). */
+  load(init, goal, limit = null, note = null) {
     this.goal = goal;
     const dls = this.isDLS && !this.isIDS, has = limit !== null && limit !== undefined, pm = PARAM_MODES.has(this.mode);
     if (dls) this.limit = has ? limit : PY.fit(this.view.id, this.algo, init, goal);
     if (pm) { this.seed = has ? limit : this.seedMode === this.mode ? this.seed : paramDefault(this.mode); this.seedMode = this.mode; }
     this.showPlan = false;
-    this.rec = new Rec(this.view.id, this.algo, init, goal, dls ? this.limit : pm ? this.seed : null);
+    this.envNote = this.envOn ? note : null;
+    this.rec = new Rec(this.view.id, this.algo, init, goal, dls ? this.limit : pm ? this.seed : this.envOn ? this.env : null);
     this.lh = this.lineHeight(this.algos[this.algo]);
     this.events = this.rec.events;
     this.evI = 0; this.evT = 0; this.playing = false; this.one = false;
@@ -304,8 +334,20 @@ const E = {
 
   setAlgo(a) {
     if (a === this.algo) return;
-    const init = this.rec.init, goal = this.goal;
+    const init = this.rec.init, goal = this.goal, wasEnv = this.envOn;
     this.playing = false; this.algo = a;
+    if (!ENV_ALGOS.has(a)) this.env = "full";                 // môi trường belief chỉ dùng với BFS, DFS
+    if (wasEnv !== this.envOn) {                              // bài đang đặt là belief: không dùng được với thuật toán khác
+      const i = Math.min(this.view.problem.defaultPreset || 0, this.presets.length - 1), p = this.presets[i];
+      this.preset = i; this.load(p[1], p[2], p[3], p[4]); return;
+    }
+    if (this.envOn) {                                         // BFS <-> DFS trong cùng môi trường belief
+      const key = JSON.stringify([init, goal]), match = this.presets.findIndex(p => JSON.stringify([p[1], p[2]]) === key);
+      if (this.quick(init, goal, a, this.env)) { this.load(init, goal, this.env, this.envNote); this.preset = match; return; }
+      const p = this.presets[0]; this.preset = 0; this.load(p[1], p[2], p[3], p[4]);
+      this.toast = [`Belief đang đặt quá lớn với ${this.algos[a].name} (phải mở hơn ${this.algos[a].limit} nút) → chuyển sang bài mẫu.`, 3.5];
+      return;
+    }
     const key = JSON.stringify([init, goal]), match = this.presets.findIndex(p => JSON.stringify([p[1], p[2]]) === key);
     const seed = PARAM_MODES.has(this.mode) ? (match >= 0 ? this.presets[match][3] : paramDefault(this.mode)) : null;
     const q = this.quick(init, goal, a, seed), al = this.algos[a];
@@ -319,6 +361,17 @@ const E = {
         : this.isDLS ? `cần giới hạn quá ${al.maxDepth} hoặc phải sinh hơn ${al.limit} nút` : `phải mở hơn ${al.limit} nút`;
       this.toast = [`Bài đang đặt quá lớn với ${al.name} (${why}) → chuyển sang bài mẫu.`, 3.5];
     }
+  },
+
+  /* Công tắc môi trường (chỉ BFS, DFS): đổi môi trường thì mở bài mẫu đầu của môi trường đó.
+     Đang ở thuật toán khác thì chuyển sang BFS. */
+  setEnv(env) {
+    if (env === this.env && ENV_ALGOS.has(this.algo)) return;
+    this.playing = false; this.view.replay = null;
+    this.env = env;
+    if (!ENV_ALGOS.has(this.algo)) this.algo = "bfs";
+    const ps = this.presets, i = env === "full" ? Math.min(this.view.problem.defaultPreset || 0, ps.length - 1) : 0, p = ps[i];
+    this.preset = i; this.load(p[1], p[2], p[3], p[4]);
   },
 
   /* Nút − / + giới hạn độ sâu của DLS: chạy lại cùng bài với limit mới. */
@@ -349,8 +402,12 @@ const E = {
     else if (key === "lim_dec" || key === "lim_inc") this.changeLimit(key === "lim_inc" ? 1 : -1);
     else if (key === "tree_dec" || key === "tree_inc") this.changeLimit(key === "tree_inc" ? 1 : -1);
     else if (key === "tree") { if (this.hasTree) this.toggleTree(); }
-    else if (/^p\d$/.test(key)) { const p = this.presets[+key[1]]; if (p) { this.preset = +key[1]; this.load(p[1], p[2], p[3]); } }
+    else if (/^p\d$/.test(key)) { const p = this.presets[+key[1]]; if (p) { this.preset = +key[1]; this.load(p[1], p[2], p[3], p[4]); } }
+    else if (key === "rand" && this.envOn) { const [i, g, l, note] = PY.random(this.view.id, this.algo, null, this.env); this.preset = -1; this.load(i, g, l, note); }
     else if (key === "rand") { const [i, g, l] = this.view.randomPuzzle(this); this.preset = -1; this.load(i, g, l); }
+    else if (key.startsWith("env_")) this.setEnv(key.slice(4));
+    else if (key === "env") { const i = ENVS.findIndex(e => e[0] === this.env); this.setEnv(ENVS[ENV_ALGOS.has(this.algo) ? (i + 1) % ENVS.length : 1][0]); }
+    else if (key === "edit" && this.envOn) this.toast = ["Môi trường belief: chọn bài mẫu hoặc bấm Ngẫu nhiên (G) để có belief ban đầu khác.", 3];
     else if (key === "edit") this.view.editor.open(this);
     else this.view.press && this.view.press(key, this);
   },
@@ -514,7 +571,8 @@ const E = {
     let ts = 28;
     while (ts > 18 && tw(al.full, ts, 1) > this.sw.x0 - 32) ts--;
     T(al.full, 16, 8 + (28 - ts) / 2, { s: ts, b: 1, c: acc });
-    T(this.view.subtitle(this), 18, 50, { s: 15, c: COL.muted });
+    this.envRects = [];
+    if (ENV_ALGOS.has(this.algo)) this.drawEnvSwitch(); else T(this.view.subtitle(this), 18, 50, { s: 15, c: COL.muted });
     const pk = this.prioKind;
     const chips = this.mode ? this.localChips(ev) : this.isIDS
       ? [["Đã thăm", ev.nv, COL.orange], ["Cutoff", this.exploredOf(ev).length, COL.red], ["Nút sinh ra", ev.tn, COL.cyan], ["Vòng depth", ev.it, COL.gold]]
@@ -555,6 +613,19 @@ const E = {
       T(a.name, r.x + sw.nameX, r.y + 26, { s: sw.nameS, b: 1, c, v: "middle" });
       T(a.l1, r.x + sw.lx, r.y + 17, { s: 13, b: 1, c, v: "middle" }); T(a.l2, r.x + sw.lx, r.y + 35, { s: sw.l2S, c, v: "middle" });
     }
+  },
+
+  /* Công tắc môi trường dưới tên thuật toán (chỉ BFS, DFS), phím M đổi vòng. */
+  drawEnvSwitch() {
+    const x0 = 16, y = 44, w = this.sw.x0 - 30, h = 26, gap = 4, cw = (w - 2 * gap) / 3;
+    fillRR(x0 - 3, y - 3, w + 6, h + 6, 10, "rgb(16,21,34)"); strokeRR(x0 - 3, y - 3, w + 6, h + 6, 10, css(COL.panelL), 1);
+    ENVS.forEach(([k, label], i) => {
+      const r = { x: x0 + i * (cw + gap), y, w: cw, h }, on = k === this.env;
+      this.envRects.push([k, r]);
+      fillRR(r.x, r.y, r.w, r.h, 8, on ? css(this.acc) : inRect(mouse, r) ? "rgb(44,54,80)" : "rgb(26,33,52)");
+      let fs = 13; while (fs > 10 && tw(label, fs, true) > cw - 8) fs -= 0.5;
+      T(label, r.x + r.w / 2, r.y + h / 2 + 1, { s: fs, b: 1, c: on ? [10, 22, 30] : COL.muted, a: "center", v: "middle" });
+    });
   },
 
   /* Cỡ chữ của khung code: 14px, thu nhỏ dần (tối thiểu 10px) nếu dòng dài nhất không vừa khung. */
@@ -606,7 +677,8 @@ const E = {
 
   drawTable(ev, p) {
     const L = this.view.layout, TAB = L.tab, cw = L.cell.w, ch = L.cell.h, V = this.view;
-    panel(TAB, this.mode ? this.algos[this.algo].table : this.isDLS && V.tableTitleLimited ? V.tableTitleLimited : V.tableTitle, COL.gold);
+    panel(TAB, this.mode ? this.algos[this.algo].table : this.isDLS && V.tableTitleLimited ? V.tableTitleLimited
+      : this.envOn ? "bảng BELIEF theo độ sâu  (mỗi thẻ = một tập trạng thái)" : V.tableTitle, COL.gold);
     const vx = TAB.x + 6, vy = TAB.y + 36, vw = TAB.w - 12, vh = TAB.h - 44, oy = vy - this.scroll;
     ctx.save(); ctx.beginPath(); ctx.rect(vx, vy, vw, vh); ctx.clip();
     for (const [d, y, n] of this.theads) {
@@ -806,6 +878,7 @@ const E = {
     if (V.editor.active) { V.editor.click(m, this); return; }
     for (const b of this.buttons) if (inRect(m, b)) { this.press(b.key); return; }
     for (const k of this.keys) if (inRect(m, this.swRects[k])) { this.press("alg_" + k); return; }
+    for (const [k, r] of this.envRects) if (inRect(m, r)) { this.press("env_" + k); return; }
     if (this.treePointerDown && this.treePointerDown(m)) return;
     if (m.y >= L.barY - 6 && m.y <= L.barY + 10 && m.x >= 12 && m.x <= W - 12) this.seek(Math.floor((m.x - 12) / (W - 24) * this.events.length));
     else if (V.pointerDown) V.pointerDown(m, this);
@@ -813,7 +886,7 @@ const E = {
   keyDown(e) {
     const V = this.view;
     if (V.editor.active) { V.editor.key(e, this); return; }
-    const k = e.key, map = Object.assign({ " ": "play", ArrowRight: "next", ArrowLeft: "back", n: "node", r: "reset", ArrowUp: "fast", ArrowDown: "slow", g: "rand", t: "edit", 1: "p0", 2: "p1", 3: "p2", 4: "p3", "[": "lim_dec", "]": "lim_inc", c: "tree" }, V.keys || {});
+    const k = e.key, map = Object.assign({ " ": "play", ArrowRight: "next", ArrowLeft: "back", n: "node", r: "reset", ArrowUp: "fast", ArrowDown: "slow", g: "rand", t: "edit", 1: "p0", 2: "p1", 3: "p2", 4: "p3", "[": "lim_dec", "]": "lim_inc", c: "tree", m: "env" }, V.keys || {});
     this.keys.forEach(a => { map[this.algos[a].hotkey || this.algos[a].name[0].toLowerCase()] = "alg_" + a; });
     if (map[k]) { e.preventDefault(); this.press(map[k]); }
   },

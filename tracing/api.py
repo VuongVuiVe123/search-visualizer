@@ -6,6 +6,7 @@ import json
 
 from core.algorithms import (ALGORITHMS, BEAM_K, BELIEF_ALGORITHMS, DEEPENING_ALGORITHMS, LIMITED_ALGORITHMS,
                              LOCAL_ALGORITHMS, ORDER, RECURSIVE_ALGORITHMS)
+from core.belief import ENVS
 from problems import PROBLEMS
 from tracing import belief_tracer, dls_tracer, ids_tracer, local_tracer, rbfs_tracer
 from tracing.algorithm_info import (ALGORITHM_INFO, BELIEF_ALGORITHM_INFO, DEEPENING_ALGORITHM_INFO,
@@ -16,7 +17,8 @@ from tracing.ids_tracer import IDSRecording
 from tracing.local_tracer import HillRecording, SARecording
 from tracing.rbfs_tracer import RBFSRecording
 from tracing.stats import (fit_limit, quick, quick_belief, quick_deepening, quick_limited, quick_local, random_belief,
-                           random_deepening, random_initial, random_limited, random_local, shallowest)
+                           random_deepening, random_env, random_initial, random_limited, random_local,
+                           shallowest)
 
 MODES = dict(LOCAL_ALGORITHMS, **RECURSIVE_ALGORITHMS)      # các thuật toán vẽ theo kiểu riêng: hill, sa, rbfs
 from tracing.tracer import Recording, algorithm_code, take_line
@@ -76,8 +78,18 @@ def problem_json(arg):
     limited = {k: norm(pmod.DLS_PRESETS) for k in LIMITED_ALGORITHMS if hasattr(pmod, "DLS_PRESETS")}
     limited.update({k: norm(pmod.IDS_PRESETS) for k in DEEPENING_ALGORITHMS if hasattr(pmod, "IDS_PRESETS")})
     limited.update({k: norm(v) for k, v in getattr(pmod, "ALGO_PRESETS", {}).items()})   # SA: phần tử thứ 4 là seed
+    belief = {env: [[p[0], p[1], p[2], env, p[3]] for p in ps] for env, ps in pmod.BELIEF_PRESETS.items()}
     return json.dumps({"initial": pmod.INITIAL_STATE, "goal": pmod.GOAL_STATE, "presets": presets,
-                       "limitedPresets": limited, "defaultPreset": pmod.DEFAULT_PRESET}, ensure_ascii=False)
+                       "limitedPresets": limited, "beliefPresets": belief, "defaultPreset": pmod.DEFAULT_PRESET},
+                      ensure_ascii=False)
+
+
+def _frontier_problem(pid, algo, init, goal, env):
+    """BFS / DFS / UCS / Greedy / A*. Với BFS, DFS: env = "sensorless" / "partial" thì chạy trên không gian belief
+    (core/belief.py, init là danh sách trạng thái), còn lại là bài toán thường."""
+    if env in ENVS:
+        return PROBLEMS[pid].make_belief_problem(init, goal)
+    return PROBLEMS[pid].make_problem(init, goal)
 
 
 def record_json(arg):
@@ -90,7 +102,7 @@ def record_json(arg):
         return _record_limited(pid, init, goal, limit)
     if algo in DEEPENING_ALGORITHMS:
         return _record_deepening(pid, init, goal)
-    rec = Recording(algo, pid, PROBLEMS[pid].make_problem(init, goal))
+    rec = Recording(algo, pid, _frontier_problem(pid, algo, init, goal, limit))
     events = []
     for e in rec.events:
         ch = e["child"]
@@ -107,6 +119,7 @@ def record_json(arg):
         "events": events,
         "solution": rec.solution,
         "nodes": rec.nodes,
+        "env": limit if limit in ENVS else None,
     }, separators=(",", ":"), ensure_ascii=False)
 
 
@@ -269,6 +282,8 @@ def quick_json(arg):
         param = seed[0] if seed else None
         problem = PROBLEMS[pid].make_problem(init, goal, param if algo == "andor" else None)
         return json.dumps(quick_belief(algo, problem, param), ensure_ascii=False)
+    if seed and seed[0] in ENVS:            # BFS / DFS trên belief: [số bước, số nút đã mở]
+        return json.dumps(quick(algo, _frontier_problem(pid, algo, init, goal, seed[0])))
     problem = PROBLEMS[pid].make_problem(init, goal)
     if algo in MODES:          # [số bước, số nút, câu nhận xét, có tới đích không] hoặc null (RBFS quá lớn)
         return json.dumps(quick_local(algo, problem, (seed[0] if seed and seed[0] is not None else 1)),
@@ -300,7 +315,9 @@ def solvable_json(arg):
 def random_json(arg):
     """Trả về [trạng thái đầu, trạng thái đích] (DLS: thêm giới hạn độ sâu);
     nếu không đưa đích thì bài toán tự chọn đích ngẫu nhiên."""
-    pid, algo, goal = json.loads(arg)
+    pid, algo, goal, *env = json.loads(arg)
+    if env and env[0] in ENVS:                              # BFS / DFS trên belief: [đầu, đích, môi trường, ghi chú]
+        return json.dumps(list(random_env(pid, algo, env[0], goal)), ensure_ascii=False)
     if algo in BELIEF_ALGORITHMS:                           # [đầu, đích, seed (Beam) / kiểu môi trường (AND-OR)]
         return json.dumps(list(random_belief(pid, algo, goal)))
     if algo in MODES:                                       # [đầu, đích, seed (chỉ SA, còn lại null)]

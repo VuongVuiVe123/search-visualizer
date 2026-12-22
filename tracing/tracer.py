@@ -129,7 +129,8 @@ class Recording:
                  action=self.act, solution=self.solution, is_goal=False, in_explored=False, in_frontier=False,
                  node_cost=node_cost, child_cost=None if self.child is None else self.child[3], old_cost=None,
                  prio_kind=self.info.get("prio"), node_prio=node_prio, root_prio=self.root_prio,
-                 child_prio=None if self.child is None else self.child[4], old_prio=None)
+                 child_prio=None if self.child is None else self.child[4], old_prio=None,
+                 belief=getattr(self.problem, "belief", False))
         c.update(extra)
         self.events.append(dict(
             line=idx, cap=narration.caption(role, c), dur=narration.duration(role, c), kind=KIND.get(role, "n"),
@@ -229,8 +230,8 @@ class Recording:
             self.ckey += 1
             self.child = (L["child"].state, self._eid[id(L["node"])], self.ckey, L["child"].path_cost,
                           getattr(L["child"], "priority", 0))
-            pmod = PROBLEMS[self.problem_id]
-            self.emit(idx, role, {"describe": pmod.describe_action(L["action"])})
+            describe = getattr(self.problem, "describe", None) or PROBLEMS[self.problem_id].describe_action
+            self.emit(idx, role, {"describe": describe(L["action"])})
         elif role == "flag_false":
             self.gate[1] = False
             self.emit(idx, role, {})

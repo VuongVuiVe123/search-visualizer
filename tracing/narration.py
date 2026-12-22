@@ -89,6 +89,10 @@ def caption(role, c):
         text = _caption_priority(role, c, call)
         if text is not None:
             return text
+    if c.get("belief"):
+        text = _caption_belief(role, c)
+        if text is not None:
+            return text
     if role == "make_root":
         return "node = Node(initial_state): tạo nút gốc từ trạng thái đầu."
     if role == "goal_root":
@@ -152,6 +156,29 @@ def caption(role, c):
     if role == "return_none":
         return f"return None: {ds} cạn, không có lời giải."
     return c["line"].strip()
+
+
+def _caption_belief(role, c):
+    """BFS / DFS trên không gian belief (core/belief.py): mỗi nút là một belief = tập trạng thái có thể đang xảy ra."""
+    if role == "make_root":
+        return "node = Node(initial_state): nút gốc là belief ban đầu (mọi trạng thái tác tử còn cho là có thể)."
+    if role in ("goal_root", "goal_child"):
+        who = "node.state" if role == "goal_root" else "child.state"
+        if c["is_goal"]:
+            return f"is_goal(problem, {who}): ĐÚNG, belief chỉ còn đúng trạng thái đích → chắc chắn đã tới đích!"
+        return f"is_goal(problem, {who})? Chưa: belief vẫn còn trạng thái khác đích."
+    if role == "mark":
+        return "explored.append(node.state): đánh dấu belief này đã được mở."
+    if role == "compare":
+        return "n.state == child.state: TRÙNG với một belief đang chờ!"
+    if role == "check":
+        head = "if child.state not in explored and not in_frontier: "
+        if c["in_explored"]:
+            return head + "belief này đã nằm trong explored → BỎ."
+        if c["in_frontier"]:
+            return head + "belief này đang chờ trong frontier → BỎ."
+        return None
+    return None
 
 
 def _caption_priority(role, c, call):

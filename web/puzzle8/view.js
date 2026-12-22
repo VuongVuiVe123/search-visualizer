@@ -50,6 +50,10 @@ class BigBoard {
   }
 }
 
+/* Một belief (BFS / DFS trong môi trường không cảm biến / quan sát một phần) là danh sách các bàn cờ. */
+const isBelief = state => Array.isArray(state[0]) && Array.isArray(state[0][0]);
+const ARROW = { "Lên": "↑", "Xuống": "↓", "Trái": "←", "Phải": "→" };
+
 function drawMiniBoard(g, pw, ph, state) {
   const rad = (x, y, w, h, r) => { g.beginPath(); g.roundRect ? g.roundRect(x, y, w, h, r) : g.rect(x, y, w, h); };
   g.fillStyle = "rgb(26,33,52)"; rad(0, 0, pw, pw, Math.max(4, pw / 7)); g.fill();
@@ -58,7 +62,7 @@ function drawMiniBoard(g, pw, ph, state) {
   flat(state).forEach((v, i) => {
     const r = Math.floor(i / 3), c = i % 3, x = pad + c * (ts + gap), y = pad + r * (ts + gap);
     g.fillStyle = v ? css(TILE[v]) : "rgb(12,16,26)"; rad(x, y, ts, ts, 3); g.fill();
-    if (v) { g.fillStyle = "rgb(26,26,40)"; g.fillText(String(v), x + ts / 2, y + ts / 2 + ts * 0.04); }
+    if (v && ts >= 6) { g.fillStyle = "rgb(26,26,40)"; g.fillText(String(v), x + ts / 2, y + ts / 2 + ts * 0.04); }
   });
 }
 
@@ -84,7 +88,16 @@ const View = {
   randomPuzzle(E) { return PY.random("puzzle8", E.algo, this.goal); },
   subtitle() { return "8-puzzle · từng dòng code sáng lên trên hình"; },
   anchors() { return { child: [this.childBoard.cx, this.childBoard.cy], node: [this.nodeBoard.cx, this.nodeBoard.cy] }; },
-  drawCard(state, cx, cy, w, h, sc, al) { return drawCached("p8:" + sk(state), w, h, (g, pw, ph) => drawMiniBoard(g, pw, ph, state), cx, cy, sc, al); },
+  drawCard(state, cx, cy, w, h, sc, al) {
+    if (isBelief(state)) return drawCached("p8b:" + sk(state), w, h, (g, pw, ph) => drawBeliefGrid(g, pw, ph, state, 1, drawMiniBoard), cx, cy, sc, al);
+    return drawCached("p8:" + sk(state), w, h, (g, pw, ph) => drawMiniBoard(g, pw, ph, state), cx, cy, sc, al);
+  },
+  /* Cỡ thẻ: một bàn cờ (mặc định) hoặc một belief gồm nhiều bàn cờ (thẻ rộng hơn). */
+  sizeCards(belief) {
+    const L = this.layout;
+    if (belief) Object.assign(L, { cell: { w: 132, h: 62, gap: 6 }, qcard: { w: 116, h: 56 }, qp: 124, qmax: 9, ecard: { w: 100, h: 56 }, estep: 106, emax: 11 });
+    else Object.assign(L, { cell: { w: 50, h: 50, gap: 6 }, qcard: { w: 46, h: 46 }, qp: 60, qmax: 20, ecard: { w: 52, h: 52 }, estep: 58, emax: 20 });
+  },
   extraButtons(E) {
     if (E.mode === "andor") return [{ w: 140, label: E.showPlan ? "Ẩn kế hoạch" : "Xem kế hoạch", key: "replay", active: !!E.showPlan }];
     return [{ w: 140, label: this.replay ? "Dừng" : E.algos[E.algo].replay || "Chạy lời giải", key: "replay", active: !!this.replay }];
@@ -96,14 +109,16 @@ const View = {
     this.drawCard(E.goal, xr - 26, 38, 46, 46, 1, 1);
   },
 
-  onLoad() {
+  onLoad(E) {
     this.replay = null;
+    this.sizeCards(E.envOn);
     this.nodeBoard.state = null; this.nodeBoard.pos = {};
     this.childBoard.state = null; this.childBoard.pos = {}; this.childBoard.alpha = 0;
     this.lastChildKey = null; this.syncBoards(E.ev, true);
   },
   syncBoards(ev, snap) {
     const nb = this.nodeBoard, cb = this.childBoard;
+    if (isBelief(ev.nodeState)) return;
     if (!nb.state || sk(nb.state) !== sk(ev.nodeState)) nb.setState(ev.nodeState);
     const ch = ev.child, ck = ch ? ch.key : null;
     if (ch && ck !== this.lastChildKey) { cb.state = null; cb.pos = {}; cb.setState(ch.state, nb); }
@@ -120,13 +135,14 @@ const View = {
     }
     const path = E.replayPath();
     E.playing = false; E.seek(E.events.length - 1);
-    this.replay = { states: path.map(e => E.rec.nodes[e].state), t: 0, step: 0.8, k: -1 };
+    this.replay = { states: path.map(e => E.rec.nodes[e].state), t: 0, step: E.envOn ? 1.2 : 0.8, k: -1, belief: E.envOn };
   },
   updateReplay(dt, E) {
     const rp = this.replay, nb = this.nodeBoard, last = rp.states.length - 1;
     rp.t += dt * Math.min(8, Math.max(1, E.speed()));
     const k = Math.min(last, Math.floor(rp.t / rp.step));
-    if (k !== rp.k) {
+    if (rp.belief) rp.k = k;
+    else if (k !== rp.k) {
       if (rp.k < 0) { nb.state = null; nb.pos = {}; nb.setState(rp.states[0]); nb.state.forEach((v, i) => { if (v) nb.pos[v] = nb.slot(i); }); }
       else nb.setState(rp.states[k]);
       rp.k = k;
@@ -143,6 +159,7 @@ const View = {
 
   drawMain(ev, p, E) {
     if (this.replay) { this.drawReplay(E); return; }
+    if (E.envOn) { this.drawBeliefMain(ev, p, E); return; }
     const r = { x: 1032, y: 92, w: 356, h: 540 }, nb = this.nodeBoard, cb = this.childBoard, vb = ev.verdict;
     panel(r, "nút đang xét", COL.orange);
     T(E.nodeLabel(ev), nb.x - 2, nb.y - 20, { s: 15, b: 1, c: COL.orange });
@@ -163,12 +180,44 @@ const View = {
     E.drawVerdict(r, cb.y + cb.size + 12, ev);
   },
 
+  /* BFS / DFS trên belief: hai thẻ lớn là belief của node và của child (mỗi bàn cờ một trạng thái có thể). */
+  drawBeliefMain(ev, p, E) {
+    const r = { x: 1032, y: 92, w: 356, h: 540 }, nb = this.nodeBoard, cb = this.childBoard, vb = ev.verdict, bw = r.w - 24;
+    panel(r, "belief đang xét", COL.orange);
+    const cnt = st => `${st.length} bàn`;
+    T(E.nodeLabel(ev), r.x + 14, nb.y - 20, { s: 15, b: 1, c: COL.orange });
+    T(`độ sâu ${ev.nodeDepth} · ${cnt(ev.nodeState)}`, r.x + r.w - 14, nb.y - 19, { s: 14, c: COL.muted, a: "right" });
+    const a = this.drawCard(ev.nodeState, r.x + r.w / 2, nb.cy, bw, nb.size, 1, 1);
+    strokeRR(a.x - 1, a.y - 1, a.w + 2, a.h + 2, 10, css(COL.orange), 3);
+    if (ev.act) {
+      const cx = r.x + r.w / 2, y = nb.y + nb.size + 12;
+      fillRR(cx - 74, y, 148, 30, 15, css(shade(E.acc, 0.3))); strokeRR(cx - 74, y, 148, 30, 15, css(E.acc), 2);
+      T(`${ARROW[ev.act]}  ${ev.act}`, cx, y + 15, { s: 18, b: 1, c: E.acc, a: "center", v: "middle" });
+    }
+    const border = E.verdictColor(vb), ch = ev.child;
+    T(E.childLabel(ev), r.x + 14, cb.y - 20, { s: 15, b: 1, c: border });
+    if (ch) {
+      T(`apply_action → ${cnt(ch.state)}`, r.x + r.w - 14, cb.y - 19, { s: 14, c: COL.muted, a: "right" });
+      const b = this.drawCard(ch.state, r.x + r.w / 2, cb.cy, bw, cb.size, 1, 1);
+      strokeRR(b.x - 1, b.y - 1, b.w + 2, b.h + 2, 10, css(border), 3);
+      if (E.isRejected(vb)) { ctx.fillStyle = `rgba(255,98,112,${0.27 * (0.5 + 0.5 * Math.sin(p * 12))})`; ctx.fillRect(b.x, b.y, b.w, b.h); }
+    } else {
+      fillRR(r.x + 12, cb.y, bw, cb.size, 10, "rgb(18,24,38)");
+      T("chưa sinh nút con", r.x + r.w / 2, cb.cy, { s: 14, c: COL.muted, a: "center", v: "middle" });
+    }
+    E.drawVerdict(r, cb.y + cb.size + 12, ev);
+    if (E.envNote) wrapText(E.envNote, 13, r.w - 28).slice(0, 2).forEach((l, k) => T(l, r.x + 14, r.y + r.h - 38 + k * 16, { s: 13, c: COL.cyan }));
+  },
+
   drawReplay(E) {
     const r = { x: 1032, y: 92, w: 356, h: 540 }, nb = this.nodeBoard, rp = this.replay;
     const k = Math.max(0, rp.k), n = rp.states.length - 1, sol = E.rec.solution;
     panel(r, "chạy lời giải", COL.gold);
     T(k === n ? "ĐÃ TỚI ĐÍCH" : `bước ${k} / ${n}`, r.x + r.w / 2, nb.y - 20, { s: 15, b: 1, c: COL.gold, a: "center" });
-    nb.draw(k === n ? COL.green : COL.gold);
+    if (rp.belief) {
+      const b = this.drawCard(rp.states[k], r.x + r.w / 2, nb.cy, r.w - 24, nb.size, 1, 1);
+      strokeRR(b.x - 1, b.y - 1, b.w + 2, b.h + 2, 10, css(k === n ? COL.green : COL.gold), 3);
+    } else nb.draw(k === n ? COL.green : COL.gold);
     const cx = r.x + r.w / 2, y = nb.y + nb.size + 12;
     const act = k >= 1 ? sol[k - 1] : null, g = { "Lên": "↑", "Xuống": "↓", "Trái": "←", "Phải": "→" }[act];
     fillRR(cx - 74, y, 148, 30, 15, css(shade(COL.gold, 0.3))); strokeRR(cx - 74, y, 148, 30, 15, css(COL.gold), 2);
@@ -178,6 +227,7 @@ const View = {
     T("các nước tiếp theo", r.x + 24, by + 24, { s: 13, b: 1, c: COL.muted });
     const next = sol.slice(k, k + 12).map(a => ({ "Lên": "↑", "Xuống": "↓", "Trái": "←", "Phải": "→" }[a])).join("  ");
     T(next || "—", r.x + 24, by + 46, { s: 18, b: 1, c: COL.text });
+    if (rp.belief) T(`belief còn ${rp.states[k].length} bàn · một dãy hành động cho MỌI bàn`, cx, by + 82, { s: 13, c: COL.cyan, a: "center" });
     T(`${E.mode === "hill" ? "Đường leo" : E.mode === "sa" || E.mode === "beam" ? "Đường đi" : "Lời giải"} ${n} bước · bấm "Dừng" hoặc phím V để thoát`, cx, r.y + r.h - 28, { s: 12, c: COL.muted, a: "center" });
   },
 

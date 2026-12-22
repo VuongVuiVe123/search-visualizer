@@ -296,3 +296,17 @@ def random_belief(problem_id, algo_key, goal_state=None, tries=150):
             return init, goal, model
     p = pmod.ALGO_PRESETS[algo_key][1] if hasattr(pmod, "ALGO_PRESETS") else pmod.PRESETS[algo_key][0]
     return p[1], p[2], p[3]
+
+
+# ---------------- BFS / DFS trên belief: môi trường không cảm biến / quan sát một phần ----------------
+
+def random_env(problem_id, algo_key, env, goal_state=None, tries=80):
+    """Belief ngẫu nhiên cho BFS / DFS mà thuật toán giải được trong giới hạn số nút.
+    Trả về (belief ban đầu, đích, môi trường, ghi chú); hết lượt thử thì dùng bài mẫu đầu."""
+    pmod = PROBLEMS[problem_id]
+    for _ in range(tries):
+        init, goal, note = pmod.random_belief_initial(env, goal_state)
+        if quick(algo_key, pmod.make_belief_problem(init, goal)) is not None:
+            return init, goal, env, note
+    p = pmod.BELIEF_PRESETS[env][0]
+    return p[1], p[2], env, p[3]
