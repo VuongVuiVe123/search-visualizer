@@ -20,9 +20,13 @@
   "core/algorithms/rbfs.py",
   "core/algorithms/and_or.py",
   "core/algorithms/local_beam.py",
+  "core/csp.py",
+  "core/algorithms/ac3.py",
+  "core/algorithms/backtracking.py",
   "problems/__init__.py",
   "problems/puzzle8.py",
   "problems/vacuum.py",
+  "problems/australia.py",
   "tracing/__init__.py",
   "tracing/algorithm_info.py",
   "tracing/narration.py",
@@ -32,6 +36,7 @@
   "tracing/local_tracer.py",
   "tracing/rbfs_tracer.py",
   "tracing/belief_tracer.py",
+  "tracing/csp_tracer.py",
   "tracing/stats.py",
   "tracing/api.py"
 ]

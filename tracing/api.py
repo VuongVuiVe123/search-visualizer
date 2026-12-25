@@ -7,11 +7,12 @@ import json
 from core.algorithms import (ALGORITHMS, BEAM_K, BELIEF_ALGORITHMS, DEEPENING_ALGORITHMS, LIMITED_ALGORITHMS,
                              LOCAL_ALGORITHMS, ORDER, RECURSIVE_ALGORITHMS)
 from core.belief import ENVS
-from problems import PROBLEMS
+from problems import PROBLEMS, australia
 from tracing import belief_tracer, dls_tracer, ids_tracer, local_tracer, rbfs_tracer
 from tracing.algorithm_info import (ALGORITHM_INFO, BELIEF_ALGORITHM_INFO, DEEPENING_ALGORITHM_INFO,
                                     LIMITED_ALGORITHM_INFO, LOCAL_ALGORITHM_INFO)
 from tracing.belief_tracer import AndOrRecording, BeamRecording, andor_tree, tree_index
+from tracing.csp_tracer import CSP_INFO, INFERENCE_NAMES, CSPRecording, solution_text
 from tracing.dls_tracer import DLSRecording
 from tracing.ids_tracer import IDSRecording
 from tracing.local_tracer import HillRecording, SARecording
@@ -327,3 +328,22 @@ def random_json(arg):
     if algo in DEEPENING_ALGORITHMS:
         return json.dumps(list(random_deepening(pid, algo, goal)) + [None])
     return json.dumps(list(random_initial(pid, algo, goal)))
+
+
+# ----- CSP (tô màu bản đồ Úc): AC-3 và Backtracking, xem tracing/csp_tracer.py và web/australia/ -----
+
+def csp_info_json():
+    return json.dumps({"algos": CSP_INFO, "inferences": INFERENCE_NAMES, "presets": australia.PRESETS,
+                       "colors": australia.COLORS, "edges": australia.EDGES}, ensure_ascii=False)
+
+
+def csp_record_json(arg):
+    """arg: [thuật toán, đề bài (setup), kiểu suy diễn "fc" / "none"]."""
+    algo, setup, inference = json.loads(arg)
+    rec = CSPRecording(algo, setup, inference)
+    return json.dumps({"code": rec.code, "events": rec.events, "rows": rec.rows, "dom0": rec.dom0, "found": rec.found,
+                       "variables": rec.csp.variables, "arcs": rec.csp.arcs, "result": solution_text(rec)}, ensure_ascii=False)
+
+
+def csp_random_json(arg):
+    return json.dumps(australia.random_setup(json.loads(arg)))

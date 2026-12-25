@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tô màu bản đồ Úc · AC-3 / Backtracking</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #080a10; overflow: hidden; }
+  canvas { display: block; touch-action: manipulation; }
+  #status { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
+            color: #86e0ee; font: 20px "Segoe UI", system-ui, sans-serif; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="status">Đang tải…</div>
+<script src="https://cdn.jsdelivr.net/pyodide/v0.26.4/full/pyodide.js"></script>
+<script>
+  /* Nạp engine.js rồi view.js kèm ?v=<thời điểm> để trình duyệt không dùng bản cũ trong cache
+     (bản JS cũ đi với mã Python mới sẽ lỗi khi khởi động). */
+  (function load(files) {
+    if (!files.length) return;
+    const s = document.createElement("script");
+    s.src = files[0] + "?v=" + Date.now();
+    s.onload = () => load(files.slice(1));
+    s.onerror = () => { document.getElementById("status").textContent = "Không tải được " + files[0]; };
+    document.body.appendChild(s);
+  })(["../shared/engine.js", "view.js"]);
+</script>
+</body>
+</html>

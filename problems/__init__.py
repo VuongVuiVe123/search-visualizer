@@ -10,7 +10,10 @@ Mỗi tệp bài toán có cùng bố cục:
        value_<tên>(state, goal)                 VALUE: càng lớn càng tốt (Hill Climbing, Simulated Annealing dùng)
     5. make_problem(initial, goal)              ghép lại thành Problem(...)
     6. Tiện ích cho giao diện                   solvable, scramble, random_goal, describe_action
+
+australia.py (tô màu bản đồ) là bài toán thỏa ràng buộc (CSP): không có trạng thái đầu / đích nên không nằm trong
+PROBLEMS; AC-3 và Backtracking dùng thẳng make_csp(setup).
 """
-from . import puzzle8, vacuum
+from . import australia, puzzle8, vacuum
 
 PROBLEMS = {"puzzle8": puzzle8, "vacuum": vacuum}

@@ -4,6 +4,8 @@ Trực quan hóa thuật toán tìm kiếm (BFS, DFS, UCS, DLS, IDS, Greedy, A*,
 AND-OR Search, Local Beam Search) trên hai bài toán: **8-puzzle** và **robot hút bụi nhiều phòng**.
 BFS và DFS còn chạy được trong môi trường **không cảm biến** (sensorless) và **quan sát một phần** (partially observable):
 mỗi nút là một belief (tập trạng thái có thể đang xảy ra).
+Bài toán thứ ba, **tô màu bản đồ Úc**, là bài toán thỏa ràng buộc (CSP), dùng **AC-3** và **Backtracking Search**
+(có hoặc không có forward checking).
 Mỗi dòng code đang chạy sáng lên và hiện đúng thứ nó làm trên hình (frontier, explored, bảng node).
 
 Thuật toán viết gọn trong `core/` (`Node`, `child_node`, `solution`, `Stack`/`push`/`pop`, `Problem`, `DFS(problem)`);
@@ -20,6 +22,7 @@ core/                    ① THUẬT TOÁN (không có giao diện)
   best_first.py          PriorityQueue / push / pop theo node.priority, h_value, find_in_frontier (Greedy, A*)
   local_search.py        value_of, expand (các trạng thái kề) cho Hill Climbing và Simulated Annealing
   belief.py              apply_action, make_belief_problem: BFS / DFS trên belief (không cảm biến, quan sát một phần)
+  csp.py                 CSP (biến, miền, biến kề, cung, ràng buộc), copy_domains: cho AC-3 và Backtracking
   algorithms/
     dfs.py               def DFS(problem)
     bfs.py               def BFS(problem)
@@ -33,6 +36,8 @@ core/                    ① THUẬT TOÁN (không có giao diện)
     rbfs.py              def RBFS(problem), RBFS_RECURSIVE, find_best, second_lowest_f (đệ quy theo f, có f_limit)
     and_or.py            def AND_OR_SEARCH(problem), OR_SEARCH, AND_SEARCH, GOAL_TEST (kế hoạch có điều kiện)
     local_beam.py        def LOCAL_BEAM_SEARCH(problem, k), all_successors, k_best (giữ k trạng thái cùng lúc)
+    ac3.py               def AC3(csp), RM_INCONSISTENT_VALUES, REMOVE_FIRST (nhất quán cung)
+    backtracking.py      def BACKTRACKING_SEARCH(csp, INFERENCE), BACKTRACK, is_consistent, FORWARD_CHECKING, NO_INFERENCE
     __init__.py          ALGORITHMS = danh sách thuật toán; LIMITED_ALGORITHMS = DLS (cần thêm tham số limit);
                          LOCAL_ALGORITHMS = Hill, SA; RECURSIVE_ALGORITHMS = RBFS; BELIEF_ALGORITHMS = AND-OR, Beam
 
@@ -40,6 +45,7 @@ problems/                ② BÀI TOÁN
   puzzle8.py             trạng thái đầu / đích / bài mẫu (DLS_PRESETS kèm giới hạn), find_blank, actions_8puzzle, result_8puzzle, step_cost_8puzzle
                          BELIEF_PRESETS, make_belief_problem, random_belief_initial (belief cho từng môi trường)
   vacuum.py              trạng thái đầu / đích / bài mẫu, actions_vacuum, result_vacuum, chi_so_phong, step_cost_vacuum
+  australia.py           CSP tô màu bản đồ Úc và bài A < B < K: VARIABLES, COLORS, EDGES, make_csp, PRESETS, random_setup
   __init__.py            PROBLEMS = danh sách bài toán
 
 tracing/                 ③ CẦU NỐI thuật toán ↔ giao diện (không chứa thuật toán)
@@ -49,6 +55,7 @@ tracing/                 ③ CẦU NỐI thuật toán ↔ giao diện (không c
   local_tracer.py        ghi từng dòng của Hill Climbing (3 hàm) và SA (seed cố định để chạy lại y hệt)
   rbfs_tracer.py         ghi từng dòng của RBFS: ngăn xếp lời gọi, f_limit, f của mỗi nút thay đổi khi quay lui
   belief_tracer.py       ghi từng dòng của AND-OR (cây lời gọi OR / AND, kế hoạch) và Local Beam (k trạng thái mỗi vòng)
+  csp_tracer.py          ghi từng dòng của AC-3 và Backtracking: queue cung, miền, assignment, bảng từng bước, lời thuyết minh
   narration.py           lời thuyết minh tiếng Việt cho từng dòng code
   algorithm_info.py      tên, màu, giới hạn số nút của từng thuật toán
   stats.py               đếm nhanh số bước / số nút, tạo bài ngẫu nhiên
@@ -63,6 +70,7 @@ web/                     ④ GIAO DIỆN WEB (chỉ vẽ)
   shared/andtree.js      cây AND-OR (trạng thái → OR → hành động → AND → mọi kết quả) như vẽ trên bảng
   puzzle8/               trang + view.js (vẽ bàn cờ 3x3)
   vacuum/                trang + view.js (vẽ ngôi nhà isometric)
+  australia/             trang tô màu bản đồ Úc (AC-3, Backtracking); bố cục riêng, chỉ mượn hàm vẽ của engine.js
   manifest.json          danh sách tệp Python trình duyệt cần nạp
 desktop/                 ④ GIAO DIỆN PYGAME (chạy local, dùng để nộp bài)
   8puzzle_ucs.py         UCS cho 8-puzzle: MỘT TỆP tự chứa, chia rõ PHẦN 1 LOGIC và PHẦN 2 GIAO DIỆN
@@ -77,6 +85,7 @@ desktop/                 ④ GIAO DIỆN PYGAME (chạy local, dùng để nộp
   vacuum_andor_beam.py         AND-OR Search + Local Beam Search cho robot hút bụi
   8puzzle_belief_bfs_dfs.py    BFS + DFS trên belief cho 8-puzzle (không cảm biến / quan sát một phần) trong MỘT TỆP tự chứa
   vacuum_belief_bfs_dfs.py     BFS + DFS trên belief cho robot hút bụi
+  australia_ac3_backtracking.py  AC-3 + Backtracking cho bài tô màu bản đồ Úc trong MỘT TỆP tự chứa
   8puzzle_pygame.py      bản BFS / DFS / UCS dùng chung core/ problems/ tracing/ (một tệp, vừa vẽ vừa điều khiển)
   vacuum_pygame.py       như trên, cho robot hút bụi
 
@@ -105,6 +114,9 @@ Quy tắc: tầng sau chỉ được dùng tầng trước. `core/` không biế
 | **Trạng thái đầu / đích robot hút bụi** | `problems/vacuum.py` | `INITIAL_STATE`, `GOAL_STATE` |
 | Hành động / kết quả robot hút bụi | `problems/vacuum.py` | `actions_vacuum`, `result_vacuum`, `chi_so_phong` |
 | Chi phí mỗi bước robot (hút 1, trái/phải 2) | `problems/vacuum.py` | `step_cost_vacuum` |
+| Hàm AC-3, Backtracking, Forward checking | `core/algorithms/ac3.py`, `backtracking.py` | `AC3`, `BACKTRACK`, `FORWARD_CHECKING` |
+| Bản đồ Úc: biến, màu, cặp kề nhau, bài mẫu | `problems/australia.py` | `VARIABLES`, `COLORS`, `EDGES`, `PRESETS` |
+| Vẽ bản đồ Úc | `web/australia/view.js`, `desktop/australia_ac3_backtracking.py` | `REGIONS`, `drawMap` / `draw_map` |
 | Tạo `Problem(...)` cho từng bài | `problems/<bài>.py` | `make_problem` |
 | Lời giải thích hiện dưới khung code | `tracing/narration.py` | `caption` |
 | Tên, màu, giới hạn số nút của thuật toán | `tracing/algorithm_info.py` | `ALGORITHM_INFO` |
@@ -194,6 +206,8 @@ python desktop/vacuum_dls.py         # robot hút bụi, chỉ DLS, một tệp 
 python desktop/8puzzle_dls.py --console   # in kết quả DLS như notebook: giới hạn nhỏ (cutoff) rồi giới hạn đủ
 python desktop/8puzzle_belief_bfs_dfs.py  # BFS / DFS trên belief (M đổi môi trường, B / D đổi thuật toán)
 python desktop/vacuum_belief_bfs_dfs.py --console  # in kế hoạch của cả hai môi trường như notebook
+python desktop/australia_ac3_backtracking.py       # tô màu bản đồ Úc (A: AC-3, B: Backtracking, M: bật / tắt forward checking)
+python desktop/australia_ac3_backtracking.py --console  # in các bảng như notebook
 python desktop/8puzzle_pygame.py     # bản BFS / DFS / UCS dùng chung core/ problems/ tracing/
 python desktop/vacuum_pygame.py
 ```
@@ -250,4 +264,4 @@ Giao diện web tự có thêm thẻ chọn thuật toán, áp dụng cho mọi 
 ## Đưa lên GitHub Pages
 
 Settings → Pages → Deploy from a branch → `main`, thư mục `/ (root)`.
-Các link: `/` (trang chủ), `/web/puzzle8/`, `/web/vacuum/`. Mọi đường dẫn đều là đường dẫn tương đối.
+Các link: `/` (trang chủ), `/web/puzzle8/`, `/web/vacuum/`, `/web/australia/`. Mọi đường dẫn đều là đường dẫn tương đối.

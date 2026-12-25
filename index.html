@@ -25,6 +25,7 @@
   .tags .ids { color: #c8e150; border-color: #4f5a22; } .tags .greedy { color: #6edc82; border-color: #2c5a36; } .tags .astar { color: #ff875f; border-color: #6a3626; }
   .tags .hill { color: #6ec8ff; border-color: #2a4f66; } .tags .sa { color: #ffc850; border-color: #66502a; } .tags .rbfs { color: #c882ff; border-color: #503466; }
   .tags .andor { color: #5ae6be; border-color: #25604f; } .tags .beam { color: #e6e8f5; border-color: #55586a; }
+  .tags .ac3 { color: #5ac8ff; border-color: #24526a; } .tags .bt { color: #ff8cbe; border-color: #6a3a50; }
   .tags .env { color: #be96ff; border-style: dashed; border-color: #4f3f73; }
   footer { margin-top: 48px; color: var(--muted); font-size: 14px; }
 </style>
@@ -43,6 +44,11 @@
       <h2>Robot hút bụi</h2>
       <p>Robot đi qua nhiều phòng trong một ngôi nhà isometric để hút sạch bụi. Tự đặt số phòng, bụi và đích.</p>
       <div class="tags"><span class="bfs">BFS</span><span class="dfs">DFS</span><span class="ucs">UCS</span><span class="dls">DLS</span><span class="ids">IDS</span><span class="greedy">Greedy</span><span class="astar">A*</span><span class="hill">Hill</span><span class="sa">SA</span><span class="rbfs">RBFS</span><span class="andor">AND-OR</span><span class="beam">Beam</span><span class="env">Không cảm biến</span><span class="env">Quan sát một phần</span></div>
+    </a>
+    <a class="card" href="web/australia/">
+      <h2>Tô màu bản đồ Úc</h2>
+      <p>Bài toán thỏa ràng buộc (CSP): hai vùng kề nhau phải khác màu. Xem miền giá trị thu nhỏ dần và chỗ phải quay lui.</p>
+      <div class="tags"><span class="ac3">AC-3</span><span class="bt">Backtracking</span><span class="env">Forward checking</span></div>
     </a>
   </div>
   <footer>Cần kết nối mạng khi mở lần đầu (tải Python chạy trong trình duyệt). Mã nguồn: <code>core/</code> (thuật toán), <code>problems/</code> (bài toán), <code>tracing/</code> (ghi từng bước), <code>web/</code> (giao diện).</footer>

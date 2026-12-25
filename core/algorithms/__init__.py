@@ -8,10 +8,14 @@ Hill Climbing và Simulated Annealing là tìm kiếm cục bộ, trả về (tr
 SA cần thêm hàm schedule: LOCAL_ALGORITHMS. RBFS(problem) trả về lời giải như A* nhưng chạy đệ quy: RECURSIVE_ALGORITHMS.
 AND_OR_SEARCH(problem) trả về kế hoạch có điều kiện (môi trường không tất định) và LOCAL_BEAM_SEARCH(problem, k)
 giữ k trạng thái cùng lúc: BELIEF_ALGORITHMS (mỗi thuật toán một kiểu kết quả riêng, giao diện vẽ riêng).
+AC3(csp) và BACKTRACKING_SEARCH(csp, INFERENCE) giải bài toán thỏa ràng buộc (core/csp.py), không nhận Problem:
+CSP_ALGORITHMS.
 ORDER là thứ tự các thuật toán trên thanh chọn của giao diện web.
 """
+from .ac3 import AC3
 from .and_or import AND_OR_SEARCH
 from .astar import A_STAR_SEARCH
+from .backtracking import BACKTRACKING_SEARCH
 from .bfs import BFS
 from .dfs import DFS
 from .dls import DLS
@@ -29,5 +33,6 @@ DEEPENING_ALGORITHMS = {"ids": IDS}     # thuật toán(problem), bên trong g�
 LOCAL_ALGORITHMS = {"hill": HILL_CLIMBING, "sa": SIMULATED_ANNEALING}     # tìm kiếm cục bộ
 RECURSIVE_ALGORITHMS = {"rbfs": RBFS}   # thuật toán(problem), đệ quy theo f = g + h
 BELIEF_ALGORITHMS = {"andor": AND_OR_SEARCH, "beam": LOCAL_BEAM_SEARCH}   # AND-OR (kế hoạch), Local Beam (k trạng thái)
+CSP_ALGORITHMS = {"ac3": AC3, "backtracking": BACKTRACKING_SEARCH}       # CSP: bài tô màu bản đồ
 BEAM_K = 3                              # Local Beam Search giữ k = 3 trạng thái, như notebook
 ORDER = ["bfs", "dfs", "ucs", "dls", "ids", "greedy", "astar", "hill", "sa", "rbfs", "andor", "beam"]

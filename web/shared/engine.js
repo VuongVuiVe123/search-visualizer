@@ -139,6 +139,9 @@ async function loadPython(base, setStatus) {
   PY.limit = (pid, algo, init, goal, limit) => JSON.parse(api.limit_json(JSON.stringify([pid, algo, init, goal, limit])));
   PY.fit = (pid, algo, init, goal) => JSON.parse(api.fit_json(JSON.stringify([pid, algo, init, goal])));
   PY.solvable = (pid, init, goal) => JSON.parse(api.solvable_json(JSON.stringify([pid, init, goal])));
+  PY.cspInfo = () => JSON.parse(api.csp_info_json());                                    // CSP: xem web/australia/view.js
+  PY.cspRecord = (algo, setup, inference) => JSON.parse(api.csp_record_json(JSON.stringify([algo, setup, inference])));
+  PY.cspRandom = algo => JSON.parse(api.csp_random_json(JSON.stringify(algo)));
   PY.random = (pid, algo, goal = null, env = null) => JSON.parse(api.random_json(JSON.stringify(env ? [pid, algo, goal, env] : [pid, algo, goal])));
 }
 
